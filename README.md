@@ -97,7 +97,7 @@ omawall setup                                        # guided first run (recomme
 omawall set /path/to/clip.webm --monitor eDP-1       # per-monitor wallpaper
 omawall set ~/Pictures/still.png                     # global wallpaper
 omawall pause · resume · toggle                      # transport controls
-omawall profile quality|balanced|performance|ultra-saver|custom
+omawall profile quality|balanced|performance|ultra-saver|adaptive|custom
 omawall set-fps 30                                   # implies Custom
 omawall theme                                        # follow the Omarchy theme background
 omawall picker                                       # Omarchy's background picker
@@ -120,6 +120,7 @@ CLI changes live in memory; `restart` reloads from disk. A `set` reply means *ac
 | `shared=N` | Outputs sharing this decoder (identical source) |
 | `late_8ms` | Renders that started >8 ms after their PTS deadline |
 | `skipped` | Presentations omitted by an explicit FPS cap (never in Quality) |
+| `adaptive_fps` | Effective Adaptive-profile cap: `full` · `60` · `30` · `15` (`off` in other profiles) |
 | `submit_us` | Mean CPU time for upload+draw+swap (excludes decode & GPU execution) |
 | `released` | Idle-released: decoder/GPU textures dropped, position retained |
 | `presented_total` / `discarded_total` / `last_interval_us` | Wayland presentation feedback, output-lifetime totals |
@@ -131,7 +132,7 @@ CLI changes live in memory; `restart` reloads from disk. A `set` reply means *ac
 `$XDG_CONFIG_HOME/omawall/config.toml` · start from [`examples/config.toml`](examples/config.toml) · unknown keys and bad values are **rejected**, never ignored.
 
 ```toml
-profile = "quality"            # quality | balanced | performance | ultra-saver | custom
+profile = "quality"            # quality | balanced | performance | ultra-saver | adaptive | custom
 scaling = "fill"               # fill (crop) · fit (letterbox) · center · stretch
 speed = 1.0                    # 0.1 – 4.0
 hardware_acceleration = true
@@ -150,6 +151,7 @@ wallpaper = "~/Pictures/Wallpapers/movie.mp4"
 | **Performance** | Source-true pacing, no caps |
 | **Balanced** | Original resolution; optional configured FPS cap |
 | **Ultra Saver** | 15 FPS default cap; pairs with `pause_on_battery` |
+| **Adaptive** | Opt-in: full rate until sustained lateness, then FPS cap steps 60 → 30 → 15 (and back up after clean windows); `max_fps`/battery caps act as ceilings |
 | **Custom** | Full control (`set-fps` switches here automatically) |
 
 ## 📊 Performance snapshot
@@ -174,7 +176,7 @@ Measured 2026-12-18 · AMD Renoir · isolated Wayland · methodology & honesty i
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked                    # 23 unit tests (25 with all features)
+cargo test --locked                    # 26 unit tests (28 with all features)
 cargo test --locked --all-features --test wayland -- --ignored   # private Sway suite
 ```
 
@@ -184,7 +186,7 @@ cargo test --locked --all-features --test wayland -- --ignored   # private Sway 
 ## ⚠️ Status & known limitations
 
 - **HDR sources play** — PQ/HLG pass through untouched on HDR-capable outputs (compositor `wp_color_manager_v1` + native PQ output ≥400 cd/m² + 10-bit buffers), and are **tone-mapped to SDR** in the shader everywhere else. No ICC profiles or SDR color management yet; HDR passthrough itself is not yet verified on HDR hardware (tone-map path is — see [BENCHMARKS.md](BENCHMARKS.md#-hdr-sources-2026-12-18-private-sway--live-hyprland))
-- **No automatic quality reduction** — if hardware can't sustain the source, `status` says so
+- **Automatic quality reduction is opt-in** — the `adaptive` profile steps the presentation FPS cap down (full → 60 → 30 → 15) only under sustained measured lateness, with hysteresis, and reports `adaptive_fps=` in `status`. `Quality` never degrades. Note skipped frames are still decoded, so decode CPU does not drop — only presentation/render load does
 - **No NVIDIA NVDEC** and no discrete-GPU probing; the display-driving GPU is preferred
 - **No audio** — by design, wallpapers are muted
 - **Proven live (maintainer-tested, user-reported):** physical suspend/resume ✅ · battery transitions ✅ · lock screen ✅ · theme-switch mid-handoff ✅ · 8K throughput ✅ · multi-hour leak runs ✅ — confirmed working by the maintainer on a live Omarchy session; no raw dump archived for these runs (agent-measured soaks remain in [BENCHMARKS.md](BENCHMARKS.md))
