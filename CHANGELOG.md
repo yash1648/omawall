@@ -10,6 +10,12 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **`omawall setup` onboarding command** — guided first run: numbered picker over Omarchy theme/Pictures wallpapers (or `--wallpaper`), starts the engine, optionally saves the default to `config.toml`, enables autostart, and offers the Omarchy handoff when blocked. `--non-interactive` plus flags for scripting
+- **One-line release installer** (`scripts/install-release.sh`) — downloads the latest (or a pinned) GitHub release binary, verifies `SHA256SUMS`, refuses to overwrite without `--force`
+- **Desktop entry + icon** (`packaging/omawall.desktop`, `packaging/icons/omawall.svg`) with Pause/Resume/Stop launcher actions; installed by the package and the checkout-link installer without overwriting existing files
+
 ## [0.1.1] — 2026-12-18
 
 ### Added

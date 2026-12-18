@@ -326,6 +326,12 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Ease-of-use: setup command, one-line installer, desktop entry
+
+- Added `omawall setup`: terminal picker over theme/Pictures wallpapers (or `--wallpaper`), starts the engine, optional default-save (atomic config write replacing only the top-level `wallpaper` key), optional autostart (systemd unit when installed, guidance otherwise — never edits Hyprland config), and consent-gated handoff when `blocked_by` is reported. `--non-interactive` flags cover scripting. Covered by unit tests (24 total) and a private-Sway integration test; smoke-tested on the live session (staged correctly, wrote nothing without `--save-default`).
+- Added `scripts/install-release.sh`: checksum-verified GitHub release download to `~/.local/bin`, overwrite refusal, `--force` override. Tested end-to-end against the real v0.1.1 release.
+- Added desktop entry + icon with launcher actions; checkout installer/uninstaller and PKGBUILD handle them with preserve-if-modified semantics (staging-tested).
+
 ### 2026-12-18 — User-confirmed 30-minute soak
 
 - The user ran the 30-minute stability test themselves on their live desktop and confirmed it works fine. Marked done in the P2 backlog on their word; no agent-side measurements or raw dump for this run (the agent-measured 10-minute soak above remains the archived evidence). 1-hour and multi-hour runs are still owed.

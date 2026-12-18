@@ -2,7 +2,7 @@
 
 # 📦 Installing Omawall
 
-**Four ways in — pick one. None of them enable services, start the engine, or touch your desktop configuration.**
+**Five ways in — pick one. None of them enable services, start the engine, or touch your desktop configuration.**
 
 [Overview](#-overview) · [Requirements](#-requirements) · [Install](#-install) · [Verify](#-verify-the-install) · [Autostart](#-autostart-optional) · [Update](#-update) · [Uninstall](#-uninstall) · [Troubleshooting](#-troubleshooting)
 
@@ -18,6 +18,7 @@
 | **B. Cargo install** | Clean per-user binary | `~/.cargo/bin/omawall` |
 | **C. Arch package** | System-wide, package-manager managed | `/usr/bin/omawall`, disabled user unit, examples |
 | **D. Build only** | Trying it without installing anything | `target/release/omawall` in the checkout |
+| **E. One-liner script** | Fastest path to a released binary | `~/.local/bin/omawall` (checksum-verified download) |
 
 > [!IMPORTANT]
 > Use **one** method at a time. Mixing them leaves multiple `omawall` binaries on `PATH` and makes `which omawall` a coin flip.
@@ -84,6 +85,15 @@ Installs `/usr/bin/omawall`, a **disabled** systemd user unit (`/usr/lib/systemd
 cargo build --release --locked
 ./target/release/omawall doctor
 ```
+
+### E — One-liner release installer
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash
+# specific version: … | bash -s -- v0.1.1     · replace existing binary: … | bash -s -- latest --force
+```
+
+Downloads the `omawall` binary and its `SHA256SUMS` from GitHub Releases, verifies the checksum, and installs to `~/.local/bin/omawall` (`PREFIX` overrides the prefix). Refuses to overwrite an existing binary unless `--force`/`FORCE=1` is given. Then run **`omawall setup`** for guided first-run configuration.
 
 ---
 
