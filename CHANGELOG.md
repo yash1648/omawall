@@ -12,6 +12,7 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ### Added
 
+- **Shared multi-monitor decoding:** identical wallpapers decode once and fan out to every output's renderer (measured CPU halved vs separate decoders; a DPMS-off/paused member never stalls its siblings)
 - **Timed idle release** (`idle_release_secs`, default 30 s, `0` disables): after continuous pause, the decoder, pending/displayed frames and GPU textures are released and the heap trimmed; resume reopens the source at the retained position via seek (video) or bounded fast-forward (animation). Measured on AMD: heap RSS halved while released, ~103 ms resume, zero quality loss — see [BENCHMARKS.md](BENCHMARKS.md#-opt-001--idle-release-measurement-2026-12-18) (OPT-001 done)
 
 ### Verified

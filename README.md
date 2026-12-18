@@ -164,7 +164,7 @@ cargo test --locked --test wayland -- --ignored   # private headless Sway integr
 - **SDR only.** PQ/HLG sources are rejected — no HDR output, tone mapping, or color management pipeline yet.
 - **No automatic quality reduction.** If hardware can't sustain the source, Omawall reports it via `status` instead of silently degrading.
 - **No NVIDIA NVDEC** and no discrete-GPU probing. The integrated GPU driving the display is preferred.
-- **Per-output decoders** — identical wallpapers on two monitors are decoded twice (shared decoding is future work).
+- **Shared decoding:** identical wallpapers on multiple monitors decode **once** and fan out to each output's renderer (measured: same CPU as one output, half the CPU of two separate decoders). Members resync to the live frame after their own pause — no per-output catch-up.
 - **Paused state eventually releases resources:** after `idle_release_secs` (default 30 s) of continuous pause the decoder and GPU textures are dropped and reopened on resume (~100 ms). Short pauses still resume instantly.
 - **Not yet proven live:** physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K throughput, multi-hour leak behavior. (Handoff/restore, real fullscreen pause and SIGKILL recovery *are* live-verified.)
 - Decoders run **in-process** (standard native-library risk) — use trusted local media. See [SECURITY.md](SECURITY.md).
