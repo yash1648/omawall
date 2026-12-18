@@ -41,12 +41,7 @@ impl Deref for Display {
     }
 }
 
-/// HDR transfer of the current/resulting source, when it is HDR at all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HdrKind {
-    Pq,
-    Hlg,
-}
+pub use crate::platform::HdrKind;
 impl HdrKind {
     fn idx(self) -> usize {
         match self {

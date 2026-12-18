@@ -3,13 +3,14 @@ use crate::{
     av::*,
 };
 use anyhow::{Context, Result, bail, ensure};
-use std::sync::Arc;
+#[cfg(unix)]
+use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
 use std::{
-    ffi::{CStr, CString},
+    ffi::{CStr, CString, c_char},
     fs::File,
-    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
     path::Path,
     ptr::{null, null_mut},
+    sync::Arc,
     time::Duration,
 };
 
@@ -17,8 +18,18 @@ use std::{
 const EOF: i32 = -i32::from_le_bytes(*b"EOF ");
 const NO_PTS: i64 = i64::MIN;
 const MAX_PIXELS: i64 = 8192 * 4320;
+#[cfg(target_os = "linux")]
 const VAAPI: AVPixelFormat = AVPixelFormat_AV_PIX_FMT_VAAPI;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 const CUDA: AVPixelFormat = AVPixelFormat_AV_PIX_FMT_CUDA;
+#[cfg(unix)]
+const EAGAIN: i32 = libc::EAGAIN;
+#[cfg(not(unix))]
+const EAGAIN: i32 = 11;
+#[cfg(unix)]
+const EACCES: i32 = libc::EACCES;
+#[cfg(not(unix))]
+const EACCES: i32 = 13;
 
 fn check(code: i32, operation: &str) -> Result<()> {
     if code < 0 {
@@ -54,6 +65,7 @@ impl Frame {
         unsafe { &*self.ptr }
     }
 
+    #[cfg(target_os = "linux")]
     fn map_prime(self) -> Result<Self> {
         ensure!(self.raw().format == VAAPI, "decoder did not select VAAPI");
         let mut mapped = Self::new()?;
@@ -80,6 +92,7 @@ impl Frame {
     /// becomes the hwframes context's software format (NV12/P010), which the
     /// existing software upload path already handles. No zero-copy claim:
     /// this is a GPU->system copy, still offloading decode from the CPU.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn download_cuda(self) -> Result<Self> {
         ensure!(self.raw().format == CUDA, "decoder did not select CUDA");
         let mut copy = Self::new()?;
@@ -113,6 +126,7 @@ impl Drop for Frame {
     }
 }
 
+#[cfg(target_os = "linux")]
 unsafe extern "C" fn choose_vaapi(
     _: *mut AVCodecContext,
     mut formats: *const AVPixelFormat,
@@ -129,6 +143,7 @@ unsafe extern "C" fn choose_vaapi(
     AVPixelFormat_AV_PIX_FMT_NONE
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 unsafe extern "C" fn choose_cuda(
     _: *mut AVCodecContext,
     mut formats: *const AVPixelFormat,
@@ -148,11 +163,11 @@ unsafe extern "C" fn choose_cuda(
 unsafe extern "C" fn deny_open(
     _: *mut AVFormatContext,
     _: *mut *mut AVIOContext,
-    _: *const libc::c_char,
+    _: *const c_char,
     _: i32,
     _: *mut *mut AVDictionary,
 ) -> i32 {
-    -libc::EACCES
+    -EACCES
 }
 
 fn supported(format: AVPixelFormat) -> bool {
@@ -284,8 +299,13 @@ pub struct Decoder {
 /// Which hardware path (if any) an init attempt should configure.
 enum HwInit<'a> {
     None,
+    #[cfg(target_os = "linux")]
     Vaapi(&'a Path),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     Cuda,
+    #[allow(dead_code)]
+    #[cfg(not(target_os = "linux"))]
+    Phantom(std::marker::PhantomData<&'a Path>),
 }
 
 impl Drop for Decoder {
@@ -305,11 +325,14 @@ impl Drop for Decoder {
 
 impl Decoder {
     pub fn open(path: &Path, device: Option<&Path>, nvdec: bool, audio: bool) -> Result<Self> {
+        #[cfg(unix)]
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
             .open(path)
             .with_context(|| format!("opening {}", path.display()))?;
+        #[cfg(not(unix))]
+        let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
         let info = file.metadata()?;
         ensure!(
             info.is_file() && (1..=32_u64 << 30).contains(&info.len()),
@@ -318,23 +341,42 @@ impl Decoder {
         // Explicit opt-in only: this is the one place a CUDA context may be
         // created (which can power on the discrete GPU). Auto/AMD mode never
         // reaches it. Any failure falls back through VA-API to software.
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if nvdec {
-            match Self::init(&file, HwInit::Cuda, audio) {
+            match Self::init(path, &file, HwInit::Cuda, audio) {
                 Ok(decoder) => return Ok(decoder),
                 Err(err) => eprintln!("NVDEC: {err:#}; retrying without NVDEC"),
             }
         }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let _ = nvdec;
+        #[cfg(target_os = "linux")]
         if let Some(node) = device {
-            match Self::init(&file, HwInit::Vaapi(node), audio) {
+            match Self::init(path, &file, HwInit::Vaapi(node), audio) {
                 Ok(decoder) => return Ok(decoder),
                 Err(err) => eprintln!("VAAPI {}: {err:#}; retrying in software", node.display()),
             }
         }
-        Self::init(&file, HwInit::None, audio)
+        #[cfg(not(target_os = "linux"))]
+        let _ = device;
+        Self::init(path, &file, HwInit::None, audio)
     }
 
-    fn init(file: &File, hw: HwInit<'_>, audio: bool) -> Result<Self> {
+    fn init(path: &Path, file: &File, hw: HwInit<'_>, audio: bool) -> Result<Self> {
+        #[cfg(target_os = "linux")]
         let url = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+        #[cfg(all(unix, not(target_os = "linux")))]
+        let url = {
+            let _ = path;
+            CString::new(format!("/dev/fd/{}", file.as_raw_fd()))?
+        };
+        #[cfg(not(unix))]
+        let url = {
+            let _ = file;
+            CString::new(path.to_str().context("video path must be UTF-8")?)?
+        };
+        #[cfg(target_os = "linux")]
+        let _ = path;
         let mut d = Self {
             format: null_mut(),
             io: null_mut(),
@@ -415,6 +457,7 @@ impl Decoder {
             (*d.codec).max_pixels = MAX_PIXELS;
             (*d.codec).thread_count = if d.hardware { 1 } else { 4 };
             match hw {
+                #[cfg(target_os = "linux")]
                 HwInit::Vaapi(node) => {
                     let name = CString::new(node.as_os_str().as_encoded_bytes())?;
                     check(
@@ -429,6 +472,7 @@ impl Decoder {
                     )?;
                     (*d.codec).get_format = Some(choose_vaapi);
                 }
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
                 HwInit::Cuda => {
                     // Null device = FFmpeg's default CUDA device. This call
                     // is only reached on explicit user opt-in.
@@ -445,6 +489,8 @@ impl Decoder {
                     (*d.codec).get_format = Some(choose_cuda);
                 }
                 HwInit::None => {}
+                #[cfg(not(target_os = "linux"))]
+                HwInit::Phantom(_) => {}
             }
             check(
                 avcodec_open2(d.codec, decoder, null_mut()),
@@ -709,7 +755,7 @@ impl Decoder {
                         avcodec_flush_buffers(self.codec);
                         self.flush_audio_at(cont);
                     }
-                    code if code == -libc::EAGAIN => {
+                    code if code == -EAGAIN => {
                         let read = av_read_frame(self.format, self.packet);
                         if read == EOF {
                             check(avcodec_send_packet(self.codec, null()), "draining video")?;
@@ -751,6 +797,7 @@ impl Decoder {
                 self.timeline
                     .stamp(pts, raw.duration, (*self.codec).pkt_timebase, self.nominal)?;
         }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         if frame.raw().format == CUDA {
             self.nvdec_active = true;
             let frame = frame.download_cuda()?;
@@ -759,17 +806,18 @@ impl Decoder {
                 "unsupported NVDEC download format {}",
                 frame.raw().format
             );
-            Ok(frame)
-        } else if self.hardware {
-            frame.map_prime()
-        } else {
-            ensure!(
-                supported(frame.raw().format),
-                "unsupported software pixel format {}",
-                frame.raw().format
-            );
-            Ok(frame)
+            return Ok(frame);
         }
+        #[cfg(target_os = "linux")]
+        if self.hardware {
+            return frame.map_prime();
+        }
+        ensure!(
+            supported(frame.raw().format),
+            "unsupported software pixel format {}",
+            frame.raw().format
+        );
+        Ok(frame)
     }
 }
 

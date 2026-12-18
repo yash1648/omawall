@@ -5,23 +5,34 @@ mod av {
 mod audio;
 mod config;
 mod decoder;
-mod display;
-mod egl;
 mod engine;
 mod gui;
 mod images;
 mod ipc;
 mod metrics;
+mod platform;
 mod playback;
-mod policy;
 #[cfg(feature = "procedural")]
 mod procedural;
 mod render;
-use anyhow::{Context, Result, bail, ensure};
+
+#[cfg(all(target_os = "linux", feature = "procedural"))]
+use platform::linux::egl;
+#[cfg(target_os = "linux")]
+use platform::linux::wayland as display;
+#[cfg(not(target_os = "linux"))]
+mod display {
+    pub use crate::platform::HdrKind;
+}
+#[cfg(all(not(target_os = "linux"), feature = "procedural"))]
+mod egl {
+    pub use crate::platform::proc_address;
+}
+
+use anyhow::{Context, Result, ensure};
 use std::{
     env,
     io::{BufRead, IsTerminal, Write},
-    os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
@@ -74,13 +85,14 @@ fn collect_media(
     }
 }
 
-/// Wallpaper files worth offering in setup/GUI: the current Omarchy theme
-/// backgrounds first, then the usual Pictures locations (up to 4 levels deep).
+/// Wallpaper files worth offering in setup/GUI: platform theme/system
+/// directories first, then the usual Pictures locations (up to 4 levels deep).
 pub(crate) fn candidates() -> Result<Vec<PathBuf>> {
-    let mut dirs = vec![
-        config::xdg("XDG_STATE_HOME", ".local/state")?.join("omarchy/current/theme/backgrounds"),
-    ];
-    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+    let mut dirs = platform::extra_candidate_dirs();
+    if let Some(home) = env::var_os("HOME")
+        .or_else(|| env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+    {
         dirs.push(home.join("Pictures/Wallpapers"));
         dirs.push(home.join("Wallpapers"));
         dirs.push(home.join("Pictures"));
@@ -128,154 +140,12 @@ pub(crate) fn save_default_wallpaper(path: &str) -> Result<PathBuf> {
     Ok(loc)
 }
 
-const UNIT_TEMPLATE: &str = include_str!("../packaging/omawall.service");
-
-fn unit_path_in(config_home: &Path) -> PathBuf {
-    config_home.join("systemd/user/omawall.service")
-}
-fn user_unit_path() -> Result<PathBuf> {
-    Ok(unit_path_in(&config::xdg("XDG_CONFIG_HOME", ".config")?))
-}
-fn systemctl_user(args: &[&str]) -> std::process::Output {
-    Command::new("systemctl")
-        .arg("--user")
-        .args(args)
-        .output()
-        .unwrap_or_else(|e| {
-            // Missing systemctl binary: synthesize a failed output so callers
-            // degrade to guidance instead of a hard spawn error.
-            std::process::Output {
-                status: std::process::ExitStatus::from_raw(1 << 8),
-                stdout: Vec::new(),
-                stderr: e.to_string().into_bytes(),
-            }
-        })
-}
-fn write_unit_if_absent(path: &Path, template: &str) -> Result<bool> {
-    if path.exists() {
-        return Ok(false);
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, template)?;
-    Ok(true)
-}
-/// Install the user unit from the embedded template unless one already
-/// exists (user or system). Returns the user unit path when one is in play.
-fn ensure_user_unit() -> Result<Option<PathBuf>> {
-    let path = user_unit_path()?;
-    if path.exists() {
-        return Ok(Some(path));
-    }
-    if systemctl_user(&["cat", "omawall.service"]).status.success() {
-        return Ok(None); // system-installed unit (Arch package) is enough
-    }
-    write_unit_if_absent(&path, UNIT_TEMPLATE)?;
-    Ok(Some(path))
-}
-
-fn enable_autostart() -> Result<String> {
-    let path = ensure_user_unit()?;
-    // Needed for a just-written unit; harmless when already loaded. Failure
-    // here (e.g. no user manager) surfaces properly at enable below.
-    let _ = systemctl_user(&["daemon-reload"]);
-    // Already running (e.g. started by hand)? Enable only — starting a
-    // second foreground instance would just collide with the single-instance
-    // lock and restart-loop. It takes over cleanly at next login.
-    let already_running = ipc::call(&["pid".into()]).is_ok();
-    let out = if already_running {
-        systemctl_user(&["enable", "omawall.service"])
-    } else {
-        systemctl_user(&["enable", "--now", "omawall.service"])
-    };
-    if !out.status.success() {
-        let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let at = path
-            .as_ref()
-            .map(|p| format!(" (unit: {})", p.display()))
-            .unwrap_or_default();
-        bail!(
-            "systemctl enable failed{at}: {detail} — is a systemd user manager running? \
-             Alternatively add `exec-once = omawall run` to your Hyprland config."
-        );
-    }
-    let at = match &path {
-        Some(p) => format!(" ({})", p.display()),
-        None => String::new(),
-    };
-    Ok(if already_running {
-        format!(
-            "autostart enabled via systemd user service{at} (engine already running; the service takes over at next login)"
-        )
-    } else {
-        format!("autostart enabled via systemd user service{at}")
-    })
-}
-
 pub(crate) fn autostart_status() -> String {
-    let path = user_unit_path().ok();
-    let user_unit = path.as_ref().is_some_and(|p| p.exists());
-    let installed = if user_unit {
-        "yes (user unit)"
-    } else if systemctl_user(&["cat", "omawall.service"]).status.success() {
-        "yes (system unit)"
-    } else {
-        "no"
-    };
-    let word = |args: &[&str]| {
-        let out = systemctl_user(args);
-        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if text.is_empty() {
-            "unknown".to_string()
-        } else {
-            text
-        }
-    };
-    format!(
-        "installed={installed} enabled={} active={}",
-        word(&["is-enabled", "omawall.service"]),
-        word(&["is-active", "omawall.service"])
-    )
-}
-
-/// Poll until /proc/<pid> disappears (bounded). Returns true if gone.
-fn wait_pid_gone(pid: u32, timeout: Duration) -> bool {
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        if !Path::new(&format!("/proc/{pid}")).exists() {
-            return true;
-        }
-        if std::time::Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    platform::autostart::status()
 }
 
 pub(crate) fn autostart_cmd(args: &[String]) -> Result<String> {
-    match args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        ["enable"] => enable_autostart(),
-        ["disable"] => {
-            let out = systemctl_user(&["disable", "--now", "omawall.service"]);
-            if out.status.success() {
-                Ok(
-                    "autostart disabled (unit kept; re-enable with `omawall autostart enable`)"
-                        .into(),
-                )
-            } else {
-                let detail = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                bail!("systemctl disable failed: {detail}")
-            }
-        }
-        ["status"] => Ok(format!("autostart: {}", autostart_status())),
-        _ => bail!("usage: omawall autostart <enable|disable|status>"),
-    }
+    platform::autostart_cmd(args)
 }
 
 fn pick_from<'a>(found: &'a [PathBuf], pick: &str) -> Result<&'a PathBuf> {
@@ -376,7 +246,7 @@ fn setup(args: &[String]) -> Result<()> {
     }
 
     if autostart || (tty && confirm("Enable autostart on login?", false)) {
-        println!("{}", enable_autostart()?);
+        println!("{}", platform::autostart::enable()?);
     }
 
     let status = ipc::call(&["status".to_string()])?;
@@ -462,7 +332,7 @@ pub(crate) fn restart() -> Result<()> {
         std::thread::sleep(Duration::from_millis(20));
     }
     if let Ok(pid) = old_pid.trim().parse::<u32>() {
-        wait_pid_gone(pid, Duration::from_secs(10));
+        platform::wait_pid_gone(pid, Duration::from_secs(10));
     }
     start()
 }
@@ -484,9 +354,7 @@ fn main() -> Result<()> {
                 env::var_os("WAYLAND_DISPLAY"),
                 cfg!(feature = "procedural")
             );
-            let d = display::Display::connect()?;
-            println!("layer-shell: available, outputs={}", d.outputs.len());
-            println!("{}", d.cm_summary());
+            platform::doctor_display()?;
             println!(
                 "nvidia: {:?} nvdec={}",
                 config::nvidia_node(),
@@ -499,24 +367,11 @@ fn main() -> Result<()> {
             println!("autostart: {}", autostart_status());
             println!(
                 "active background: {:?}",
-                policy::Policy::new().background_owner()?
+                platform::Policy::new().background_owner()?
             );
         }
         Some("run") => {
-            let mesa = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
-            if config::amd_node().is_some()
-                && Path::new(mesa).is_file()
-                && env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_none()
-            {
-                use std::os::unix::process::CommandExt;
-                return Err(Command::new(env::current_exe()?)
-                    .arg("run")
-                    .env("__EGL_VENDOR_LIBRARY_FILENAMES", mesa)
-                    .env_remove("DRI_PRIME")
-                    .env_remove("__NV_PRIME_RENDER_OFFLOAD")
-                    .exec()
-                    .into());
-            }
+            platform::ensure_gpu_env()?;
             engine::run()?
         }
         Some("gui") => gui::run()?,
@@ -536,17 +391,7 @@ fn main() -> Result<()> {
         _ => {
             match args[0].as_str() {
                 "picker" => args = vec!["set".into(), picker()?],
-                "theme" => {
-                    args = vec![
-                        "set".into(),
-                        config::xdg("XDG_STATE_HOME", ".local/state")?
-                            .join("omarchy/current/background")
-                            .canonicalize()?
-                            .to_str()
-                            .context("invalid theme path")?
-                            .into(),
-                    ]
-                }
+                "theme" => args = vec!["set".into(), platform::theme_background_path()?],
                 "set"
                     if args.len() > 1
                         && !matches!(
@@ -574,37 +419,14 @@ mod tests {
 
     #[test]
     fn wait_pid_gone_semantics() {
-        assert!(wait_pid_gone(999_999_999, Duration::from_millis(10)));
-        assert!(!wait_pid_gone(
+        assert!(platform::wait_pid_gone(
+            999_999_999,
+            Duration::from_millis(10)
+        ));
+        assert!(!platform::wait_pid_gone(
             std::process::id(),
             Duration::from_millis(10)
         ));
-    }
-
-    #[test]
-    fn autostart_unit_helpers() -> Result<()> {
-        let base = Path::new("/home/user/.config");
-        assert_eq!(
-            unit_path_in(base),
-            Path::new("/home/user/.config/systemd/user/omawall.service")
-        );
-        // Embedded template is the packaging unit: foreground run, graphical
-        // session target, restart on failure.
-        assert!(UNIT_TEMPLATE.contains("After=graphical-session.target"));
-        assert!(UNIT_TEMPLATE.contains("ExecStart="));
-        assert!(UNIT_TEMPLATE.contains("omawall run"));
-        assert!(UNIT_TEMPLATE.contains("WantedBy=graphical-session.target"));
-        assert!(UNIT_TEMPLATE.contains("Restart=on-failure"));
-        // write-if-absent writes once and preserves an existing (user-edited) unit.
-        let dir = std::env::temp_dir().join(format!("omawall-unit-test-{}", std::process::id()));
-        let path = dir.join("omawall.service");
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(write_unit_if_absent(&path, UNIT_TEMPLATE)?);
-        std::fs::write(&path, "# user edit\n")?;
-        assert!(!write_unit_if_absent(&path, UNIT_TEMPLATE)?);
-        assert_eq!(std::fs::read_to_string(&path)?, "# user edit\n");
-        std::fs::remove_dir_all(&dir)?;
-        Ok(())
     }
 
     #[test]

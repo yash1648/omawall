@@ -11,9 +11,34 @@ use std::{
     time::Duration,
 };
 
+fn runtime_root() -> Result<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(dir) = env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            return Ok(dir);
+        }
+        if let Some(dir) = env::var_os("TMPDIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+        {
+            return Ok(dir);
+        }
+        return Ok(PathBuf::from(env::var_os("HOME").context("HOME unset")?)
+            .join("Library/Application Support"));
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let root = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR unset")?);
+        ensure!(root.is_absolute(), "invalid runtime directory");
+        Ok(root)
+    }
+}
+
 fn path() -> Result<PathBuf> {
-    let root = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR unset")?);
-    ensure!(root.is_absolute(), "invalid runtime directory");
+    let root = runtime_root()?;
     let dir = root.join("omawall");
     for p in [&root, &dir] {
         if p == &dir && !p.try_exists()? {
@@ -29,11 +54,13 @@ fn path() -> Result<PathBuf> {
     }
     Ok(dir.join("control"))
 }
+
 pub struct Server {
     pub listener: UnixListener,
     path: PathBuf,
     _lock: fs::File,
 }
+
 impl Server {
     pub fn bind() -> Result<Self> {
         let path = path()?;
@@ -56,6 +83,7 @@ impl Server {
             _lock: lock,
         })
     }
+
     pub fn handle(&self, run: impl FnOnce(Vec<String>) -> Result<String>) -> Result<()> {
         let (mut peer, _) = self.listener.accept()?;
         peer.set_read_timeout(Some(Duration::from_millis(150)))?;
@@ -68,17 +96,20 @@ impl Server {
         Ok(())
     }
 }
+
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
     }
 }
+
 fn read(peer: &mut UnixStream, limit: u64) -> Result<String> {
     let mut s = String::new();
     peer.take(limit + 1).read_to_string(&mut s)?;
     ensure!(s.len() <= limit as usize, "message too long");
     Ok(s)
 }
+
 pub fn call(args: &[String]) -> Result<String> {
     let mut peer = UnixStream::connect(path()?).context("cannot contact omawall")?;
     peer.set_read_timeout(Some(Duration::from_secs(8)))?;
@@ -89,9 +120,11 @@ pub fn call(args: &[String]) -> Result<String> {
     ensure!(!reply.is_empty() && !reply.starts_with("ERROR "), "{reply}");
     Ok(reply)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn bounded_request() {
         let (mut a, mut b) = UnixStream::pair().unwrap();

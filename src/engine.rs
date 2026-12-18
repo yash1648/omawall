@@ -1,19 +1,15 @@
 use crate::{
     config::{self, Config, Profile},
-    display::{Display, HdrKind},
-    egl::{Context, Window},
     ipc::Server,
+    platform::{self, Display, GlContext, GlWindow, HdrKind, Policy, Signals},
     playback::Playback,
-    policy::Policy,
     render::Renderer,
 };
 use anyhow::{Result, bail, ensure};
 use std::{
     collections::{HashMap, HashSet},
     fmt::Write,
-    os::fd::AsRawFd,
     path::{Path, PathBuf},
-    process::Command,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -89,7 +85,7 @@ fn min_cap(a: Option<u32>, b: Option<u32>) -> Option<u32> {
 struct Screen {
     group: Option<GroupKey>,
     renderer: Renderer,
-    window: Window,
+    window: GlWindow,
     dimensions: (u32, u32),
     count: u64,
     total_us: u128,
@@ -105,8 +101,8 @@ impl Drop for Screen {
     }
 }
 impl Screen {
-    fn new(window: Window, dimensions: (u32, u32), ten_bit: bool) -> Result<Self> {
-        let mut renderer = Renderer::new()?;
+    fn new(window: GlWindow, dimensions: (u32, u32), ten_bit: bool) -> Result<Self> {
+        let mut renderer = Renderer::new(platform::proc_address, platform::IS_GLES)?;
         renderer.set_ten_bit(ten_bit);
         Ok(Self {
             group: None,
@@ -136,7 +132,7 @@ impl Screen {
 struct Session {
     groups: HashMap<GroupKey, Group>,
     screens: HashMap<u32, Screen>,
-    context: Option<Rc<Context>>,
+    context: Option<Rc<GlContext>>,
     display: Display,
     policy: Policy,
     node: Option<PathBuf>,
@@ -159,24 +155,13 @@ struct Settings {
     /// Mirrors `handoff` for the delayed re-assert thread (see run()).
     handoff_live: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
-fn shell(stop: bool) -> Result<()> {
-    let status = Command::new("/usr/share/omarchy/bin/omarchy-shell")
-        .args([
-            "background",
-            "setSuspended",
-            if stop { "true" } else { "false" },
-        ])
-        .status()?;
-    ensure!(status.success(), "Omarchy wallpaper handoff failed");
-    Ok(())
-}
 impl Drop for Settings {
     fn drop(&mut self) {
         // Cancel any pending re-assert first, then unsuspend as before.
         self.handoff_live
             .store(false, std::sync::atomic::Ordering::SeqCst);
         if self.handoff
-            && let Err(e) = shell(false)
+            && let Err(e) = platform::handoff(false)
         {
             eprintln!("restore: {e}")
         }
@@ -191,7 +176,7 @@ fn schedule_suspend_reassert(live: std::sync::Arc<std::sync::atomic::AtomicBool>
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(2));
         if live.load(std::sync::atomic::Ordering::SeqCst)
-            && let Err(e) = shell(true)
+            && let Err(e) = platform::handoff(true)
         {
             eprintln!("handoff re-assert: {e}");
         }
@@ -217,7 +202,8 @@ impl Session {
         if self.owner.is_some() && !s.handoff {
             return Ok(None);
         }
-        let live_ids: HashSet<u32> = self.display.outputs.iter().map(|o| o.id).collect();
+        let outputs = self.display.outputs();
+        let live_ids: HashSet<u32> = outputs.iter().map(|o| o.id).collect();
         let referenced: HashSet<GroupKey> = self
             .screens
             .iter()
@@ -233,8 +219,7 @@ impl Session {
         self.screens.retain(|id, _| live_ids.contains(id));
         self.errors.retain(|id, _| live_ids.contains(id));
         let mut next: Option<Instant> = None;
-        for i in 0..self.display.outputs.len() {
-            let o = &self.display.outputs[i];
+        for o in &outputs {
             let id = o.id;
             let (w, h) = (o.width, o.height);
             if w == 0 || h == 0 || self.errors.contains_key(&id) {
@@ -287,7 +272,7 @@ impl Session {
             if paused || !o.ready {
                 continue;
             }
-            match self.present(i, path, c, battery) {
+            match self.present(id, &o.name, (w, h), path, c, battery) {
                 Ok(Some(t)) => next = Some(next.map_or(t, |prev| prev.min(t))),
                 Ok(None) => (),
                 Err(e) => {
@@ -349,10 +334,7 @@ impl Session {
                 if let Some(group) = self.groups.get_mut(&key) {
                     group.player.unload();
                 }
-                // SAFETY: glibc releases free pages, never live buffers.
-                unsafe {
-                    libc::malloc_trim(0);
-                }
+                platform::reclaim_memory();
             }
             if let Some(t) = deadline {
                 next = Some(next.map_or(t, |prev| prev.min(t)));
@@ -361,11 +343,7 @@ impl Session {
         self.display.flush()?;
         if s.handoff
             && (!self.errors.is_empty()
-                || self
-                    .display
-                    .outputs
-                    .iter()
-                    .any(|o| s.config.source(&o.name).is_none()))
+                || outputs.iter().any(|o| s.config.source(&o.name).is_none()))
         {
             if let Some(screen) = self.screens.values().next() {
                 let _ = screen.window.bind();
@@ -378,7 +356,7 @@ impl Session {
             self.display.flush()?;
             s.handoff_live
                 .store(false, std::sync::atomic::Ordering::SeqCst);
-            shell(false)?;
+            platform::handoff(false)?;
             s.handoff = false;
         }
         if self.screens.is_empty() {
@@ -388,23 +366,27 @@ impl Session {
     }
     fn present(
         &mut self,
-        i: usize,
+        id: u32,
+        name: &str,
+        (w, h): (u32, u32),
         path: &str,
         c: &Config,
         battery: bool,
     ) -> Result<Option<Instant>> {
-        let o = &self.display.outputs[i];
-        let (id, w, h) = (o.id, o.width, o.height);
-        let cap = c.cap(&o.name, battery);
+        let cap = c.cap(name, battery);
         if let std::collections::hash_map::Entry::Vacant(slot) = self.screens.entry(id) {
             if self.context.is_none() {
-                self.context = Some(Context::new(self.display.raw())?)
+                self.context = Some(self.display.create_gl_context()?)
             }
             let Some(ctx) = &self.context else {
-                bail!("EGL unavailable")
+                bail!("GL context unavailable")
             };
-            let ten_bit = ctx.ten_bit;
-            slot.insert(Screen::new(ctx.window(&o.surface, w, h)?, (w, h), ten_bit)?);
+            let ten_bit = ctx.ten_bit();
+            slot.insert(Screen::new(
+                self.display.create_window(ctx, id, w, h)?,
+                (w, h),
+                ten_bit,
+            )?);
         }
         let node_owned: Option<PathBuf> = if c.hardware_acceleration {
             self.node.clone()
@@ -543,10 +525,7 @@ impl Session {
             media.drop_current();
         }
         if first_frame {
-            // SAFETY: glibc releases free pages, never live buffers. Only trim at source changes.
-            unsafe {
-                libc::malloc_trim(0);
-            }
+            platform::reclaim_memory();
         }
         Ok(None)
     }
@@ -564,7 +543,7 @@ impl Session {
         {
             let _ = write!(result, " blocked_by={owner}");
         }
-        for o in &self.display.outputs {
+        for o in &self.display.outputs() {
             let _ = write!(
                 result,
                 "\n{} {}x{} power={} ",
@@ -627,6 +606,7 @@ impl Session {
         let args: Vec<_> = args.iter().map(String::as_str).collect();
         let mut c = s.config.clone();
         let mut reset = false;
+        let outputs = self.display.outputs();
         match args.as_slice() {
             ["status"] | ["list-monitors"] => return Ok(self.status(s)),
             ["pid"] => return Ok(std::process::id().to_string()),
@@ -646,10 +626,7 @@ impl Session {
                 reset = true;
             }
             ["set", path, "--monitor", name] => {
-                ensure!(
-                    self.display.outputs.iter().any(|o| o.name == *name),
-                    "unknown monitor"
-                );
+                ensure!(outputs.iter().any(|o| o.name == *name), "unknown monitor");
                 c.monitors.entry((*name).into()).or_default().wallpaper = Some((*path).into());
             }
             ["profile", p] => {
@@ -672,16 +649,12 @@ impl Session {
                 ensure!(
                     !s.handoff
                         && self.owner.as_deref() == Some("omarchy-background")
-                        && !self.display.outputs.is_empty()
-                        && self
-                            .display
-                            .outputs
-                            .iter()
-                            .all(|o| s.config.source(&o.name).is_some()),
+                        && !outputs.is_empty()
+                        && outputs.iter().all(|o| s.config.source(&o.name).is_some()),
                     "requires Omarchy's still background alone and media configured on every output"
                 );
                 self.errors.clear();
-                shell(true)?;
+                platform::handoff(true)?;
                 s.handoff = true;
                 s.handoff_live
                     .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -696,7 +669,7 @@ impl Session {
                 if s.handoff {
                     s.handoff_live
                         .store(false, std::sync::atomic::Ordering::SeqCst);
-                    shell(false)?;
+                    platform::handoff(false)?;
                     s.handoff = false;
                     match config::persist_auto_handoff(false) {
                         Ok(()) => s.config.auto_handoff = false,
@@ -712,7 +685,7 @@ impl Session {
             Some(&"set" | &"set-fps" | &"reload" | &"profile")
         ) {
             c.validate()?;
-            for o in &self.display.outputs {
+            for o in &outputs {
                 if reset
                     || s.config.source(&o.name) != c.source(&o.name)
                     || matches!(args.as_slice(),["set",_,"--monitor",name] if *name==o.name)
@@ -731,58 +704,6 @@ impl Session {
         Ok("OK".into())
     }
 }
-fn poll(fds: &mut [libc::pollfd], deadline: Option<Instant>) -> Result<()> {
-    let timeout = deadline.map(|t| {
-        let d = t.saturating_duration_since(Instant::now());
-        libc::timespec {
-            tv_sec: d.as_secs().min(i32::MAX as u64) as _,
-            tv_nsec: d.subsec_nanos().into(),
-        }
-    });
-    // SAFETY: ppoll uses the supplied slice and optional relative timeout only during this call.
-    let n = unsafe {
-        libc::ppoll(
-            fds.as_mut_ptr(),
-            fds.len() as _,
-            timeout
-                .as_ref()
-                .map_or(std::ptr::null(), std::ptr::from_ref),
-            std::ptr::null(),
-        )
-    };
-    if n < 0 {
-        let e = std::io::Error::last_os_error();
-        if e.kind() != std::io::ErrorKind::Interrupted {
-            return Err(e.into());
-        }
-    }
-    Ok(())
-}
-fn watch(fd: i32) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    }
-}
-fn signals() -> Result<std::os::fd::OwnedFd> {
-    use std::os::fd::FromRawFd;
-    // SAFETY: mask initialized before use; signals blocked before library worker creation.
-    unsafe {
-        let mut set = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        for sig in [libc::SIGINT, libc::SIGTERM] {
-            libc::sigaddset(&mut set, sig);
-        }
-        ensure!(
-            libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) == 0,
-            "signal mask"
-        );
-        let fd = libc::signalfd(-1, &set, libc::SFD_CLOEXEC);
-        ensure!(fd >= 0, "signalfd failed");
-        Ok(std::os::fd::OwnedFd::from_raw_fd(fd))
-    }
-}
 fn hdr_target(want: Option<HdrKind>, passthrough: bool, ten_bit: bool) -> Option<HdrKind> {
     (passthrough && ten_bit).then_some(want).flatten()
 }
@@ -794,10 +715,9 @@ fn should_auto_handoff(auto: bool, owner: Option<&str>, all_sourced: bool) -> bo
 }
 
 fn try_auto_handoff(session: &Session, settings: &mut Settings) {
-    let all_sourced = !session.display.outputs.is_empty()
-        && session
-            .display
-            .outputs
+    let outputs = session.display.outputs();
+    let all_sourced = !outputs.is_empty()
+        && outputs
             .iter()
             .all(|o| settings.config.source(&o.name).is_some());
     if should_auto_handoff(
@@ -805,7 +725,7 @@ fn try_auto_handoff(session: &Session, settings: &mut Settings) {
         session.owner.as_deref(),
         all_sourced,
     ) {
-        match shell(true) {
+        match platform::handoff(true) {
             Ok(()) => {
                 settings.handoff = true;
                 settings
@@ -819,7 +739,7 @@ fn try_auto_handoff(session: &Session, settings: &mut Settings) {
 }
 
 pub fn run() -> Result<()> {
-    let signals = signals()?;
+    let signals = Signals::new()?;
     let server = Server::bind()?;
     let mut settings = Settings {
         config: Config::load()?,
@@ -833,26 +753,23 @@ pub fn run() -> Result<()> {
     // the desktop over automatically (e.g. autostart at login) instead of
     // staging invisibly behind the stock background.
     try_auto_handoff(&session, &mut settings);
-    let mut fds = Vec::with_capacity(8);
     while !settings.quit {
         let deadline = match session.update(&mut settings) {
             Ok(t) => t,
             Err(e) => {
-                eprintln!("Wayland disconnected: {e:#}");
+                eprintln!("Display disconnected: {e:#}");
                 drop(session);
                 if settings.handoff {
                     settings
                         .handoff_live
                         .store(false, std::sync::atomic::Ordering::SeqCst);
-                    if let Err(e) = shell(false) {
+                    if let Err(e) = platform::handoff(false) {
                         eprintln!("restore: {e}");
                     }
                     settings.handoff = false;
                 }
                 loop {
-                    let mut stop = [watch(signals.as_raw_fd())];
-                    poll(&mut stop, Some(Instant::now() + Duration::from_secs(2)))?;
-                    if stop[0].revents != 0 {
+                    if signals.wait_timeout(Duration::from_secs(2))? {
                         return Ok(());
                     }
                     if let Ok(new) = Session::connect() {
@@ -864,26 +781,16 @@ pub fn run() -> Result<()> {
                 continue;
             }
         };
-        fds.clear();
-        fds.extend([
-            watch(signals.as_raw_fd()),
-            watch(server.listener.as_raw_fd()),
-            watch(session.display.fd()),
-        ]);
-        fds.extend(session.policy.fds().map(watch));
-        poll(&mut fds, deadline)?;
-        if fds[0].revents != 0 {
+        let wake = session
+            .display
+            .wait_events(&signals, &server, &mut session.policy, deadline)?;
+        if wake.quit {
             break;
         }
-        if fds[1].revents != 0
+        if wake.ipc
             && let Err(e) = server.handle(|args| session.command(&mut settings, args))
         {
             eprintln!("IPC: {e}")
-        }
-        for fd in &fds[3..] {
-            if fd.revents != 0 {
-                session.policy.dispatch(fd.fd)
-            }
         }
         if session.policy.take_layers_changed()
             && let Ok(owner) = session.policy.background_owner()

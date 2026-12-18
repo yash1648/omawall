@@ -1,9 +1,10 @@
 //! Opt-in audio output thread.
 //!
-//! A dedicated thread owns one PulseAudio simple stream (which also works
-//! against pipewire-pulse) and plays S16/stereo/48 kHz chunks produced by
-//! the decoder. The thread never touches FFmpeg or GL state, and every
-//! failure is contained here: video playback continues regardless.
+//! A dedicated thread owns one OS audio stream (PulseAudio/pipewire-pulse on
+//! Linux, waveOut on Windows, AudioQueue on macOS) and plays S16/stereo/48 kHz
+//! chunks produced by the decoder. The thread never touches FFmpeg or GL
+//! state, and every failure is contained here: video playback continues
+//! regardless.
 //!
 //! Sync model: chunks carry the source-timeline PTS stamped by the decoder.
 //! The engine publishes the currently presented video PTS (`position`); the
@@ -12,47 +13,30 @@
 //! position sync at the cost of chop (documented limitation).
 use std::{
     collections::VecDeque,
-    ffi::c_void,
     sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
+
+#[cfg(target_os = "linux")]
+mod pulse;
+#[cfg(target_os = "windows")]
+mod waveout {
+    pub(crate) fn run(shared: std::sync::Arc<super::Shared>) {
+        shared.fail();
+    }
+}
+#[cfg(target_os = "macos")]
+mod coreaudio {
+    pub(crate) fn run(shared: std::sync::Arc<super::Shared>) {
+        shared.fail();
+    }
+}
 
 /// Bytes per second of S16 stereo 48 kHz audio.
 pub const BYTES_PER_SEC: usize = 48_000 * 4;
 /// Queue bound (~2.7 s). Beyond this the decoder drops audio frames; the
 /// video path is never slowed by audio backpressure.
 pub const MAX_QUEUE_BYTES: usize = 1_048_576;
-
-const PA_SAMPLE_S16LE: u32 = 3;
-const PA_STREAM_PLAYBACK: i32 = 1;
-const RATE: u32 = 48_000;
-
-#[repr(C)]
-struct PaSampleSpec {
-    format: u32,
-    rate: u32,
-    channels: u8,
-}
-
-type PaSimple = c_void;
-#[link(name = "pulse-simple")]
-unsafe extern "C" {
-    fn pa_simple_new(
-        server: *const i8,
-        name: *const i8,
-        dir: i32,
-        dev: *const i8,
-        stream_name: *const i8,
-        ss: *const PaSampleSpec,
-        map: *const c_void,
-        attr: *const c_void,
-        error: *mut i32,
-    ) -> *mut PaSimple;
-    fn pa_simple_write(s: *mut PaSimple, data: *const c_void, bytes: usize, error: *mut i32)
-    -> i32;
-    fn pa_simple_flush(s: *mut PaSimple, error: *mut i32) -> i32;
-    fn pa_simple_free(s: *mut PaSimple);
-}
 
 pub struct Chunk {
     pub pts: Duration,
@@ -85,7 +69,7 @@ pub fn plan(chunk_pts: Duration, chunk_dur: Duration, position: Duration) -> Pla
 }
 
 #[derive(Debug, PartialEq)]
-enum WaitEvent {
+pub(crate) enum WaitEvent {
     Stop,
     PauseFlush,
     Chunk(Duration, Duration, Duration),
@@ -149,6 +133,9 @@ impl Shared {
         self.inner.lock().unwrap().failed = true;
         self.cv.notify_all();
     }
+    pub(crate) fn is_failed(&self) -> bool {
+        self.inner.lock().unwrap().failed
+    }
     pub fn clear(&self) {
         let mut g = self.inner.lock().unwrap();
         g.queue.clear();
@@ -167,7 +154,7 @@ impl Shared {
             "on"
         }
     }
-    fn wait_event(&self, was_paused: bool) -> WaitEvent {
+    pub(crate) fn wait_event(&self, was_paused: bool) -> WaitEvent {
         // Returns PauseFlush on transition into pause, Chunk when unpaused with
         // queued audio, or Stop on shutdown/failure.
         let mut g = self.inner.lock().unwrap();
@@ -186,7 +173,7 @@ impl Shared {
             g = self.cv.wait(g).unwrap();
         }
     }
-    fn pop(&self) {
+    pub(crate) fn pop(&self) {
         let mut g = self.inner.lock().unwrap();
         if let Some(c) = g.queue.pop_front() {
             g.bytes = g.bytes.saturating_sub(c.data.len());
@@ -194,7 +181,7 @@ impl Shared {
     }
     /// Copy of the head chunk's bytes (chunks are ~20-50 ms, so this is cheap
     /// and keeps the lock hold-free while writing to the server).
-    fn head_data(&self) -> Option<Vec<u8>> {
+    pub(crate) fn head_data(&self) -> Option<Vec<u8>> {
         self.inner
             .lock()
             .unwrap()
@@ -205,113 +192,14 @@ impl Shared {
 }
 
 pub fn spawn(shared: Arc<Shared>) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || run(shared))
-}
-
-fn run(shared: Arc<Shared>) {
-    let spec = PaSampleSpec {
-        format: PA_SAMPLE_S16LE,
-        rate: RATE,
-        channels: 2,
-    };
-    // SAFETY: all pointer args are null or point at the stack sample spec,
-    // which outlives the call. The returned stream is owned by this thread.
-    let stream = unsafe {
-        pa_simple_new(
-            std::ptr::null(),
-            c"omawall".as_ptr(),
-            PA_STREAM_PLAYBACK,
-            std::ptr::null(),
-            c"wallpaper".as_ptr(),
-            &spec,
-            std::ptr::null(),
-            std::ptr::null(),
-            std::ptr::null_mut(),
-        )
-    };
-    if stream.is_null() {
-        shared.fail();
-        return;
-    }
-    let mut was_paused = false;
-    'outer: loop {
-        let (pts, dur, position) = match shared.wait_event(was_paused) {
-            WaitEvent::Stop => break,
-            WaitEvent::PauseFlush => {
-                was_paused = true;
-                // Discard whatever the server still holds so pause is prompt.
-                // SAFETY: stream is live and exclusively owned by this thread.
-                unsafe {
-                    pa_simple_flush(stream, std::ptr::null_mut());
-                }
-                continue;
-            }
-            WaitEvent::Chunk(pts, dur, position) => {
-                was_paused = false;
-                (pts, dur, position)
-            }
-        };
-        match plan(pts, dur, position) {
-            Plan::Drop => shared.pop(),
-            Plan::Silence(gap) => {
-                let silence = vec![0u8; (gap.as_secs_f64() * BYTES_PER_SEC as f64) as usize];
-                if !write_all(stream, &silence, &shared) {
-                    if !shared.is_shutdown() {
-                        shared.fail();
-                    }
-                    break 'outer;
-                }
-            }
-            Plan::Play => {
-                let Some(data) = shared.head_data() else {
-                    continue;
-                };
-                if !write_all(stream, &data, &shared) {
-                    if !shared.is_shutdown() {
-                        shared.fail();
-                    }
-                    break 'outer;
-                }
-                shared.pop();
-            }
-        }
-        if shared.inner.lock().unwrap().failed {
-            break;
-        }
-    }
-    // SAFETY: stream is live and exclusively owned by this thread.
-    unsafe {
-        pa_simple_free(stream);
-    }
-    if shared.inner.lock().unwrap().shutdown {
-        // Normal stop: nothing to report.
-    }
-}
-
-fn write_all(stream: *mut PaSimple, data: &[u8], shared: &Shared) -> bool {
-    // pa_simple_write blocks until every requested byte is consumed. Write
-    // in small slices and re-check shutdown between them so a stalled
-    // server (e.g. no sink) cannot wedge the thread beyond one slice; the
-    // caller decides error vs shutdown-abort.
-    // SAFETY: stream is live and owned by the calling (audio) thread; each
-    // slice outlives its blocking write call.
-    unsafe {
-        for slice in data.chunks(8192) {
-            if shared.is_shutdown() {
-                return false;
-            }
-            if pa_simple_write(
-                stream,
-                slice.as_ptr().cast(),
-                slice.len(),
-                std::ptr::null_mut(),
-            ) < 0
-            {
-                return false;
-            }
-        }
-        true
-    }
+    #[cfg(target_os = "linux")]
+    return std::thread::spawn(move || pulse::run(shared));
+    #[cfg(target_os = "windows")]
+    return std::thread::spawn(move || waveout::run(shared));
+    #[cfg(target_os = "macos")]
+    return std::thread::spawn(move || coreaudio::run(shared));
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    std::thread::spawn(move || shared.fail())
 }
 
 #[cfg(test)]

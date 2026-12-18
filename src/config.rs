@@ -92,8 +92,32 @@ pub fn xdg(key: &str, fallback: &str) -> Result<PathBuf> {
     }
     Ok(PathBuf::from(env::var_os("HOME").context("HOME unset")?).join(fallback))
 }
+pub fn config_dir() -> Result<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        return Ok(PathBuf::from(
+            env::var_os("APPDATA").context("APPDATA unset")?,
+        ));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return Ok(PathBuf::from(env::var_os("HOME").context("HOME unset")?)
+            .join("Library/Application Support"));
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        xdg("XDG_CONFIG_HOME", ".config")
+    }
+}
 pub fn location() -> Result<PathBuf> {
-    Ok(xdg("XDG_CONFIG_HOME", ".config")?.join("omawall/config.toml"))
+    Ok(config_dir()?.join("omawall/config.toml"))
+}
+fn home_dir() -> Result<PathBuf> {
+    #[cfg(target_os = "windows")]
+    if let Some(p) = env::var_os("USERPROFILE") {
+        return Ok(PathBuf::from(p));
+    }
+    Ok(PathBuf::from(env::var_os("HOME").context("HOME unset")?))
 }
 pub fn normalize(s: &str) -> Result<String> {
     ensure!(
@@ -110,7 +134,7 @@ pub fn normalize(s: &str) -> Result<String> {
         }
     }
     let path = if let Some(p) = s.strip_prefix("~/") {
-        PathBuf::from(env::var_os("HOME").context("HOME unset")?).join(p)
+        home_dir()?.join(p)
     } else {
         PathBuf::from(s)
     };
@@ -205,6 +229,7 @@ impl Config {
 /// The single NVIDIA render node, if exactly one exists, discovered by
 /// reading sysfs vendor files only — the device is never opened, so this
 /// cannot power the GPU on. Used for reporting; decoding never keys off it.
+#[cfg(target_os = "linux")]
 pub fn nvidia_node() -> Option<PathBuf> {
     let entries = fs::read_dir("/sys/class/drm").ok()?;
     let mut candidates = entries
@@ -216,6 +241,10 @@ pub fn nvidia_node() -> Option<PathBuf> {
         .map(|e| Path::new("/dev/dri").join(e.file_name()));
     let first = candidates.next()?;
     candidates.next().is_none().then_some(first)
+}
+#[cfg(not(target_os = "linux"))]
+pub fn nvidia_node() -> Option<PathBuf> {
+    None
 }
 /// Replace (or insert) a top-level key with `line`. Insertions go before
 /// the first table section so the key stays top-level.
@@ -283,6 +312,7 @@ pub fn persist_auto_handoff(value: bool) -> Result<()> {
     update_config_file_at(&loc, |text| set_bool_in_text(text, "auto_handoff", value))
 }
 
+#[cfg(target_os = "linux")]
 pub fn amd_node() -> Option<PathBuf> {
     let entries = fs::read_dir("/sys/class/drm").ok()?;
     let mut candidates = entries
@@ -294,6 +324,10 @@ pub fn amd_node() -> Option<PathBuf> {
         .map(|e| Path::new("/dev/dri").join(e.file_name()));
     let first = candidates.next()?;
     candidates.next().is_none().then_some(first)
+}
+#[cfg(not(target_os = "linux"))]
+pub fn amd_node() -> Option<PathBuf> {
+    None
 }
 #[cfg(test)]
 mod tests {

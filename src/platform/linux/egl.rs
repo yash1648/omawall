@@ -88,6 +88,9 @@ impl Context {
             Ok(Rc::new(this))
         }
     }
+    pub fn ten_bit(&self) -> bool {
+        self.ten_bit
+    }
     pub fn window(self: &Rc<Self>, s: &WlSurface, w: u32, h: u32) -> Result<Window> {
         let native = WlEglSurface::new(s.id(), w as i32, h as i32)?;
         // SAFETY: native window remains owned until the EGL surface is destroyed.

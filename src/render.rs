@@ -1,18 +1,22 @@
-//! The owning GLES context must be current for all calls, including drop.
-use crate::{av::*, display::HdrKind, egl::proc_address};
+//! The owning GL/GLES context must be current for all calls, including drop.
+use crate::{av::*, platform::HdrKind};
 use anyhow::{Result, anyhow, bail, ensure};
 use glow::{self as gl, HasContext};
-use libc::c_void;
+#[cfg(target_os = "linux")]
 use std::ptr;
+use std::{borrow::Cow, ffi::c_void};
 
 // Raw upload avoids constructing &[u8] over uninitialized FFmpeg row padding.
 type SubImage = unsafe extern "C" fn(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void);
+#[cfg(target_os = "linux")]
 type ImageTarget = unsafe extern "C" fn(u32, *mut c_void);
 
 /// Identity of one imported plane: dma-buf (dev, inode) plus shape params.
 /// The cache holds a dup'd fd per entry, which keeps the inode allocated,
 /// so a key can never alias a different buffer while cached.
+#[cfg(target_os = "linux")]
 type PlaneKey = (u64, u64, isize, isize, u32, u64, i32, i32);
+#[cfg(target_os = "linux")]
 struct PlaneImage {
     key: PlaneKey,
     image: *mut c_void,
@@ -22,11 +26,25 @@ struct PlaneImage {
     /// resources per frame in Mesa).
     texture: gl::Texture,
 }
+#[cfg(target_os = "linux")]
 const MAX_CACHED_IMAGES: usize = 16;
+
+fn shader_source(raw: &str, is_gles: bool) -> Cow<'_, str> {
+    if is_gles {
+        Cow::Borrowed(raw)
+    } else {
+        Cow::Owned(
+            raw.replacen("#version 300 es", "#version 330 core", 1)
+                .replace("precision highp float;\n", "")
+                .replace("highp ", ""),
+        )
+    }
+}
 
 pub struct Renderer {
     gl: gl::Context,
     program: gl::Program,
+    vao: Option<gl::VertexArray>,
     textures: Vec<gl::Texture>,
     storage: [(i32, i32, u32); 3],
     source: (f32, f32),
@@ -39,13 +57,19 @@ pub struct Renderer {
     /// What the last upload did, for `status`: sdr | pq-tonemapped |
     /// hlg-tonemapped | pq-passthrough | hlg-passthrough.
     pub transfer: &'static str,
+    #[cfg(target_os = "linux")]
     image_target: Option<ImageTarget>,
+    #[cfg(target_os = "linux")]
     cached_images: [Vec<PlaneImage>; 2],
     // Indexed by plane (0..=2): plane() software uploads invalidate their
     // slot; only planes 0-1 ever carry dmabuf cache entries.
+    #[cfg(target_os = "linux")]
     bound_images: [Option<PlaneKey>; 3],
+    #[cfg(target_os = "linux")]
     ext_dma_buf: Option<bool>,
+    #[cfg(target_os = "linux")]
     ext_modifiers: Option<bool>,
+    #[cfg(target_os = "linux")]
     gl_image_ext: Option<bool>,
 }
 
@@ -117,6 +141,7 @@ fn conversion(
 }
 
 impl Renderer {
+    #[cfg(target_os = "linux")]
     fn texture_for_plane(&self, i: usize, fallback: gl::Texture) -> gl::Texture {
         self.bound_images
             .get(i)
@@ -124,10 +149,17 @@ impl Renderer {
             .and_then(|key| self.cached_images.get(i)?.iter().find(|e| e.key == key))
             .map_or(fallback, |e| e.texture)
     }
+    #[cfg(not(target_os = "linux"))]
+    fn texture_for_plane(&self, _i: usize, fallback: gl::Texture) -> gl::Texture {
+        fallback
+    }
     fn bind(&self) {
         // SAFETY: several outputs can take turns using one current context.
         unsafe {
             self.gl.use_program(Some(self.program));
+            if let Some(vao) = self.vao {
+                self.gl.bind_vertex_array(Some(vao));
+            }
             for (i, &t) in self.textures.iter().enumerate() {
                 self.gl.active_texture(gl::TEXTURE0 + i as u32);
                 self.gl
@@ -135,23 +167,34 @@ impl Renderer {
             }
         }
     }
-    pub fn new() -> Result<Self> {
+    pub fn new(proc_address: fn(&str) -> *const c_void, is_gles: bool) -> Result<Self> {
         let sub = proc_address("glTexSubImage2D");
         ensure!(!sub.is_null(), "missing glTexSubImage2D");
-        let target_addr = proc_address("glEGLImageTargetTexture2DOES");
-        let image_target = if target_addr.is_null() {
-            None
-        } else {
-            // SAFETY: resolved from the live EGL dispatch for this symbol.
-            Some(unsafe { std::mem::transmute::<*const c_void, ImageTarget>(target_addr) })
+        #[cfg(target_os = "linux")]
+        let image_target = {
+            let target_addr = proc_address("glEGLImageTargetTexture2DOES");
+            if target_addr.is_null() {
+                None
+            } else {
+                // SAFETY: resolved from the live EGL dispatch for this symbol.
+                Some(unsafe { std::mem::transmute::<*const c_void, ImageTarget>(target_addr) })
+            }
         };
-        // SAFETY: loader and function ABI match the current GLES3 context.
+        // SAFETY: loader and function ABI match the current GL/GLES3 context.
         unsafe {
             let gl = gl::Context::from_loader_function(proc_address);
             let program = gl.create_program().map_err(|e| anyhow!(e))?;
+            let vao = if is_gles {
+                None
+            } else {
+                let v = gl.create_vertex_array().map_err(|e| anyhow!(e))?;
+                gl.bind_vertex_array(Some(v));
+                Some(v)
+            };
             let mut this = Self {
                 gl,
                 program,
+                vao,
                 textures: Vec::with_capacity(3),
                 storage: Default::default(),
                 source: (0., 0.),
@@ -160,11 +203,17 @@ impl Renderer {
                 hdr_passthrough: false,
                 ten_bit: false,
                 transfer: "sdr",
+                #[cfg(target_os = "linux")]
                 image_target,
+                #[cfg(target_os = "linux")]
                 cached_images: std::array::from_fn(|_| Vec::new()),
+                #[cfg(target_os = "linux")]
                 bound_images: [None, None, None],
+                #[cfg(target_os = "linux")]
                 ext_dma_buf: None,
+                #[cfg(target_os = "linux")]
                 ext_modifiers: None,
+                #[cfg(target_os = "linux")]
                 gl_image_ext: None,
             };
             let g = &this.gl;
@@ -175,7 +224,8 @@ impl Renderer {
                 let shader = g.create_shader(kind).map_err(|e| anyhow!(e))?;
                 g.attach_shader(program, shader);
                 g.delete_shader(shader);
-                g.shader_source(shader, src);
+                let src = shader_source(src, is_gles);
+                g.shader_source(shader, &src);
                 g.compile_shader(shader);
                 ensure!(
                     g.get_shader_compile_status(shader),
@@ -253,6 +303,7 @@ impl Renderer {
     /// The next upload recreates them via ensure_textures().
     /// The owning context must be current.
     pub fn release(&mut self) {
+        #[cfg(target_os = "linux")]
         self.clear_cached_images();
         // SAFETY: current context owns these texture names.
         unsafe {
@@ -267,6 +318,7 @@ impl Renderer {
 
     /// Destroy cached EGLImages and close their pinned fds. Context must be
     /// current (same contract as release()/Drop).
+    #[cfg(target_os = "linux")]
     fn clear_cached_images(&mut self) {
         if self.cached_images.iter().all(|v| v.is_empty()) {
             return;
@@ -352,7 +404,10 @@ impl Renderer {
         }
         // Software upload overwrote this texture: any cached dmabuf binding
         // for it is no longer what's displayed.
-        self.bound_images[i] = None;
+        #[cfg(target_os = "linux")]
+        {
+            self.bound_images[i] = None;
+        }
         self.check()
     }
 
@@ -413,45 +468,24 @@ impl Renderer {
         let full = f.color_range == AVColorRange_AVCOL_RANGE_JPEG
             || (jpeg && f.color_range == AVColorRange_AVCOL_RANGE_UNSPECIFIED);
         let half = ((w + 1) / 2, (h + 1) / 2);
-        let (layout, ten, divisor) = if fmt == AVPixelFormat_AV_PIX_FMT_DRM_PRIME {
-            ensure!(
-                !f.data[0].is_null() && !f.buf[0].is_null(),
-                "missing DRM descriptor"
-            );
-            // SAFETY: FFmpeg DRM_PRIME frames store a live descriptor at data[0].
-            let d = unsafe { &*f.data[0].cast::<AVDRMFrameDescriptor>() };
-            let ten = self.import(d, [(w, h), half])?;
-            (2, ten, if ten { 65535. / 64. } else { 255. })
-        } else {
-            let (layout, chroma) = match fmt {
-                AVPixelFormat_AV_PIX_FMT_YUV420P | AVPixelFormat_AV_PIX_FMT_YUVJ420P => (1, half),
-                AVPixelFormat_AV_PIX_FMT_YUV422P | AVPixelFormat_AV_PIX_FMT_YUVJ422P => {
-                    (1, (half.0, h))
-                }
-                AVPixelFormat_AV_PIX_FMT_YUV444P | AVPixelFormat_AV_PIX_FMT_YUVJ444P => (1, (w, h)),
-                AVPixelFormat_AV_PIX_FMT_NV12 => (2, half),
-                AVPixelFormat_AV_PIX_FMT_YUV420P10LE => (3, half),
-                AVPixelFormat_AV_PIX_FMT_P010LE => (4, half),
-                _ => bail!("unsupported software pixel format {}", f.format),
-            };
-            let bytes = if layout >= 3 { 2 } else { 1 };
-            // SAFETY: live FFmpeg frames provide the specified planes for each
-            // format, including the final row when the stride is negative.
-            unsafe {
-                self.plane(0, (w, h), bytes, f.data[0], f.linesize[0])?;
-                if layout == 1 || layout == 3 {
-                    for i in 1..=2 {
-                        self.plane(i, chroma, bytes, f.data[i], f.linesize[i])?;
-                    }
-                } else {
-                    self.plane(1, chroma, bytes * 2, f.data[1], f.linesize[1])?;
-                }
+        let (layout, ten, divisor) = {
+            #[cfg(target_os = "linux")]
+            if fmt == AVPixelFormat_AV_PIX_FMT_DRM_PRIME {
+                ensure!(
+                    !f.data[0].is_null() && !f.buf[0].is_null(),
+                    "missing DRM descriptor"
+                );
+                // SAFETY: FFmpeg DRM_PRIME frames store a live descriptor at data[0].
+                let d = unsafe { &*f.data[0].cast::<AVDRMFrameDescriptor>() };
+                let ten = self.import(d, [(w, h), half])?;
+                (2, ten, if ten { 65535. / 64. } else { 255. })
+            } else {
+                self.upload_software_planes(f, fmt, w, h, half)?
             }
-            (
-                layout,
-                bytes == 2,
-                if layout == 4 { 255. / 64. } else { 255. },
-            )
+            #[cfg(not(target_os = "linux"))]
+            {
+                self.upload_software_planes(f, fmt, w, h, half)?
+            }
         };
         let (matrix, offset) = conversion(f.colorspace, h, full, ten, divisor)?;
         let g = &self.gl;
@@ -471,6 +505,46 @@ impl Renderer {
         };
         self.source = (w as f32 * aspect, h as f32);
         self.check()
+    }
+
+    #[allow(non_upper_case_globals)]
+    fn upload_software_planes(
+        &mut self,
+        f: &AVFrame,
+        fmt: AVPixelFormat,
+        w: i32,
+        h: i32,
+        half: (i32, i32),
+    ) -> Result<(i32, bool, f32)> {
+        let (layout, chroma) = match fmt {
+            AVPixelFormat_AV_PIX_FMT_YUV420P | AVPixelFormat_AV_PIX_FMT_YUVJ420P => (1, half),
+            AVPixelFormat_AV_PIX_FMT_YUV422P | AVPixelFormat_AV_PIX_FMT_YUVJ422P => {
+                (1, (half.0, h))
+            }
+            AVPixelFormat_AV_PIX_FMT_YUV444P | AVPixelFormat_AV_PIX_FMT_YUVJ444P => (1, (w, h)),
+            AVPixelFormat_AV_PIX_FMT_NV12 => (2, half),
+            AVPixelFormat_AV_PIX_FMT_YUV420P10LE => (3, half),
+            AVPixelFormat_AV_PIX_FMT_P010LE => (4, half),
+            _ => bail!("unsupported software pixel format {}", f.format),
+        };
+        let bytes = if layout >= 3 { 2 } else { 1 };
+        // SAFETY: live FFmpeg frames provide the specified planes for each
+        // format, including the final row when the stride is negative.
+        unsafe {
+            self.plane(0, (w, h), bytes, f.data[0], f.linesize[0])?;
+            if layout == 1 || layout == 3 {
+                for i in 1..=2 {
+                    self.plane(i, chroma, bytes, f.data[i], f.linesize[i])?;
+                }
+            } else {
+                self.plane(1, chroma, bytes * 2, f.data[1], f.linesize[1])?;
+            }
+        }
+        Ok((
+            layout,
+            bytes == 2,
+            if layout == 4 { 255. / 64. } else { 255. },
+        ))
     }
 
     pub fn draw(&mut self, width: u32, height: u32, scaling: &str) -> Result<()> {
@@ -496,7 +570,9 @@ impl Renderer {
     }
 }
 
+#[cfg(target_os = "linux")]
 type Handle = *mut c_void;
+#[cfg(target_os = "linux")]
 #[link(name = "EGL")]
 unsafe extern "C" {
     fn eglGetCurrentDisplay() -> Handle;
@@ -512,6 +588,7 @@ unsafe extern "C" {
     fn eglGetError() -> u32;
 }
 
+#[cfg(target_os = "linux")]
 impl Renderer {
     fn import(&mut self, d: &AVDRMFrameDescriptor, dims: [(i32, i32); 2]) -> Result<bool> {
         const NV12: u32 = u32::from_le_bytes(*b"NV12");
@@ -712,10 +789,15 @@ impl Renderer {
 
 impl Drop for Renderer {
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
         self.clear_cached_images();
         // SAFETY: owner makes this context current for drop, even on init error.
         unsafe {
             self.gl.use_program(None);
+            if let Some(vao) = self.vao {
+                self.gl.bind_vertex_array(None);
+                self.gl.delete_vertex_array(vao);
+            }
             for t in self.textures.drain(..) {
                 self.gl.delete_texture(t);
             }
