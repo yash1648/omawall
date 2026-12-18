@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: >
+          pacman -Syu --noconfirm base-devel rust clang ffmpeg wayland
+          libglvnd systemd-libs pkgconf mesa libdrm
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy (default features)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy (all features)
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Test (default features)
+        run: cargo test --locked
+      - name: Test (all features)
+        run: cargo test --locked --all-features
+      - name: Release build
+        run: cargo build --locked --release
+      - name: Release build (all features)
+        run: cargo build --locked --release --all-features
