@@ -225,6 +225,16 @@ Caveats: the NVIDIA runtime was already `active` before the test on this host, s
 
 Sync is position-based (drop >120 ms behind, bounded silence ahead) against the presented video PTS; at `speed ≠ 1.0` expect chop. Verified on the software-decode harness path; audio decode load itself is not separately benchmarked against the VA-API table.
 
+## 🔬 P1 hot-path profiling (2026-12-18)
+
+Baseline reproduced identically first (1080p30 VA-API **3.40%** CPU), then profiled with gprofng clock sampling, temporary per-phase thread-CPU timers (removed after measurement), and per-thread `/proc` deltas. Raw evidence: [`docs/measurements/profile-p1.txt`](docs/measurements/profile-p1.txt).
+
+Per-frame CPU at 1080p30 (main thread): decode submission (demux+parser+VAAPI ioctls) **~415 µs** · swap/commit **~170 µs** · hwframe map ~48 µs · dmabuf import **~27 µs** (after fix). gprofng: ~70% of samples in `ioctl`, libgallium inclusive ~75%; a Mesa helper thread (`cs0`) burns ~80 ms/10 s process-wide. **The CPU is driver submission work on both paths, not omawall code.**
+
+Fix landed: **EGLImage/texture cache** — previously every frame created and destroyed 2 EGLImages (plus extension queries and dlsym lookups). Now images are cached per dma-buf identity (dev+inode, dup-fd pinned, bounded 16/plane) with one GL texture targeted once per image; steady-state frames only bind. `submit_us` improved ~500 → ~450 µs typical; 120/60/4K cases improved ~0.5–1.7 points; 1080p30 total is **3.2–3.6% across runs (variance overlaps baseline)** — no total-CPU improvement is claimed beyond noise at 30 fps.
+
+Honest conclusion: the original **<2% CPU goal at 1080p30 is not reachable on this driver path without reducing decoded/presented work**, which the project refuses to trade against quality. Remaining levers would be driver-side (e.g. cheaper submission patterns) — documented, not faked.
+
 ## ✅ Maintainer-tested live conditions (user-reported, 2026-12-18)
 
 Tested by the maintainer on their live Omarchy session and confirmed working properly in all conditions:
