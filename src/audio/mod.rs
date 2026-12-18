@@ -22,11 +22,7 @@ mod pulse;
 #[cfg(target_os = "windows")]
 mod waveout;
 #[cfg(target_os = "macos")]
-mod coreaudio {
-    pub(crate) fn run(shared: std::sync::Arc<super::Shared>) {
-        shared.fail();
-    }
-}
+mod coreaudio;
 
 /// Bytes per second of S16 stereo 48 kHz audio.
 pub const BYTES_PER_SEC: usize = 48_000 * 4;

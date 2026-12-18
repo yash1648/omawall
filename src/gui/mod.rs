@@ -4,6 +4,8 @@ mod app;
 mod canvas;
 mod font;
 mod keys;
+#[cfg(target_os = "macos")]
+mod macos;
 mod thumb;
 #[cfg(target_os = "linux")]
 mod wayland;
@@ -30,7 +32,11 @@ pub fn run() -> Result<()> {
     {
         windows::run()
     }
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::run()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         anyhow::bail!("GUI host is not implemented for this operating system yet")
     }
