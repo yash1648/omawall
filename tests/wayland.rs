@@ -712,3 +712,37 @@ fn audio_opt_in_never_breaks_video() {
         let _ = child.wait();
     }
 }
+
+#[test]
+#[ignore = "requires private headless Sway; systemctl --user is expected to fail in the sandbox (no user manager), which is the asserted graceful path"]
+fn autostart_enable_writes_unit_and_preserves_existing() {
+    let s = Session::new();
+    let unit = s.root.join(".config/systemd/user/omawall.service");
+    // Fresh enable: writes the embedded template, then fails cleanly at
+    // systemctl (no user manager in the sandbox) with guidance.
+    let out = s.cli(&["autostart", "enable"]);
+    assert!(
+        !out.status.success(),
+        "enable should fail without a user manager: {out:?}"
+    );
+    let text =
+        String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("systemctl enable failed"), "got: {text}");
+    let written = fs::read_to_string(&unit).expect("unit file written");
+    assert!(written.contains("ExecStart="), "unit content: {written}");
+    assert!(written.contains("omawall run"));
+    // Status reports the installed user unit without needing a manager.
+    let st = s.ok(&["autostart", "status"]);
+    assert!(st.contains("installed=yes (user unit)"), "status: {st}");
+    // Doctor carries the autostart line too.
+    let doctor = s.ok(&["doctor"]);
+    assert!(doctor.contains("autostart: installed=yes"), "{doctor}");
+    // A user-edited unit is preserved on re-enable (never overwritten).
+    fs::write(&unit, "# user edit\n").unwrap();
+    let out = s.cli(&["autostart", "enable"]);
+    assert!(!out.status.success());
+    assert_eq!(fs::read_to_string(&unit).unwrap(), "# user edit\n");
+    // Usage errors are clean failures, not panics.
+    assert!(!s.cli(&["autostart"]).status.success());
+    assert!(!s.cli(&["autostart", "bogus"]).status.success());
+}

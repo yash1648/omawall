@@ -9,12 +9,16 @@ bin=${DESTDIR-}${PREFIX:-"$HOME/.local"}/bin
 mkdir -p -- "$bin"
 ln -sT -- "$binary" "$bin/omawall"
 
-# Desktop entry + icon (only if absent — never overwrite existing files).
+# Desktop entry + icon + systemd unit template (only if absent — never
+# overwrite existing files, and never enable the unit from the installer;
+# `omawall autostart enable` does that on request).
 share=${bin%/bin}/share
-mkdir -p -- "$share/applications" "$share/icons/hicolor/scalable/apps"
+unitdir=${DESTDIR-}${XDG_CONFIG_HOME:-"$HOME/.config"}/systemd/user
+mkdir -p -- "$share/applications" "$share/icons/hicolor/scalable/apps" "$unitdir"
 for pair in \
     "$root/packaging/omawall.desktop:$share/applications/omawall.desktop" \
-    "$root/packaging/icons/omawall.svg:$share/icons/hicolor/scalable/apps/omawall.svg"; do
+    "$root/packaging/icons/omawall.svg:$share/icons/hicolor/scalable/apps/omawall.svg" \
+    "$root/packaging/omawall.service:$unitdir/omawall.service"; do
     src=${pair%%:*}
     dst=${pair##*:}
     if [[ -e $dst || -L $dst ]]; then
