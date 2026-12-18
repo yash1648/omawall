@@ -589,6 +589,7 @@ mod tests {
         );
         // Embedded template is the packaging unit: foreground run, graphical
         // session target, restart on failure.
+        assert!(UNIT_TEMPLATE.contains("After=graphical-session.target"));
         assert!(UNIT_TEMPLATE.contains("ExecStart="));
         assert!(UNIT_TEMPLATE.contains("omawall run"));
         assert!(UNIT_TEMPLATE.contains("WantedBy=graphical-session.target"));

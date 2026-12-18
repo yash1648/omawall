@@ -1,5 +1,6 @@
 [Unit]
 Description=Omawall Wayland wallpaper engine
+After=graphical-session.target
 PartOf=graphical-session.target
 ConditionEnvironment=WAYLAND_DISPLAY
 

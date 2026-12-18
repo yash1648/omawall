@@ -848,6 +848,14 @@ pub fn run() -> Result<()> {
                 session.policy.dispatch(fd.fd)
             }
         }
+        if session.policy.take_layers_changed()
+            && let Ok(owner) = session.policy.background_owner()
+        {
+            session.owner = owner;
+            if !settings.handoff {
+                try_auto_handoff(&session, &mut settings);
+            }
+        }
     }
     Ok(())
 }
