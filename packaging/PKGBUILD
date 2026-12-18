@@ -1,6 +1,6 @@
 # Local checkout only: run makepkg from packaging/.
 pkgname=omawall
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 pkgdesc='Wayland wallpaper engine for Omarchy'
 arch=('x86_64')
