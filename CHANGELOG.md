@@ -19,7 +19,7 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ### Added
 
-- **Opt-in NVDEC** (`use_nvdec = true`, requires `hardware_acceleration`) — FFmpeg CUDA/NVDEC decode downloaded to system frames, with NVDEC → VA-API → software fallback. Never probed or attempted in auto mode (creating a CUDA context may power on the discrete GPU); `status` backend reports `nvdec` only when CUDA frames were actually produced, and `doctor` reports NVIDIA presence from sysfs reads only. Live decode not yet verified on hardware
+- **Opt-in NVDEC** (`use_nvdec = true`, requires `hardware_acceleration`) — FFmpeg CUDA/NVDEC decode downloaded to system frames, with NVDEC → VA-API → software fallback. Never probed or attempted in auto mode (creating a CUDA context may power on the discrete GPU); `status` backend reports `nvdec` only when CUDA frames were actually produced, and `doctor` reports NVIDIA presence from sysfs reads only. Live-verified 2026-12-18 on a GTX 1650 Ti in a private headless session (`backend=nvdec`, frames advancing, 0 skips/discards); wake-from-suspended unproven (runtime already active)
 - **Opt-in `adaptive` profile** — steps the presentation FPS cap down (full → 60 → 30 → 15) only under sustained measured lateness (≥10% of a 60-frame window >8 ms late), stepping back up after three clean windows; configured `max_fps`/battery caps act as ceilings. Default Quality profile is unchanged and never degrades. `status` reports `adaptive_fps=`. Presentation-rate only: skipped frames are still decoded
 
 ### Verified

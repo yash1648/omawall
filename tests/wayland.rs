@@ -542,3 +542,73 @@ fn nvdec_never_attempted_when_hardware_acceleration_off() {
     });
     s.ok(&["stop"]);
 }
+
+#[test]
+#[ignore = "requires private headless Sway and ffmpeg; with an NVIDIA GPU + libcuda present this exercises the live NVDEC path (may power on the dGPU)"]
+fn nvdec_opt_in_decodes_when_available() {
+    let s = Session::new();
+    let out = s
+        .command("ffmpeg")
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=30:duration=6",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "clip.mp4",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "fixture: {out:?}");
+    let nvidia_present = fs::read_dir("/sys/class/drm")
+        .map(|entries| {
+            entries.flatten().any(|e| {
+                e.file_name().to_string_lossy().starts_with("renderD")
+                    && fs::read_to_string(e.path().join("device/vendor"))
+                        .is_ok_and(|v| v.trim() == "0x10de")
+            })
+        })
+        .unwrap_or(false);
+    let config = s.root.join(".config/omawall/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(
+        &config,
+        "hardware_acceleration = true\nuse_nvdec = true\nwallpaper = '~/clip.mp4'\n",
+    )
+    .unwrap();
+    s.ok(&["start"]);
+    let frames = || {
+        s.ok(&["status"])
+            .split("frames=")
+            .nth(1)
+            .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+            .unwrap_or_default()
+    };
+    wait("playing with nvdec opt-in", || frames() > 5);
+    let line = s
+        .ok(&["status"])
+        .lines()
+        .find(|l| l.starts_with(FIRST))
+        .unwrap_or_default()
+        .to_string();
+    assert!(!line.contains("error="), "status line: {line}");
+    if nvidia_present {
+        // Live path: CUDA decode must be what produced the frames.
+        assert!(
+            line.contains(" nvdec hdr="),
+            "expected nvdec backend: {line}"
+        );
+    }
+    let before = frames();
+    wait("frames advance", || frames() > before);
+    s.ok(&["stop"]);
+}

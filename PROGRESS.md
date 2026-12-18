@@ -179,7 +179,7 @@ Live desktop operations require explicit user approval.
 ### P3 — Optional future functionality
 
 - [x] HDR output. (2026-12-18: PQ/HLG passthrough where `wp_color_manager_v1` + native PQ output ≥400 cd/m² + 10-bit EGL advertise, shader tone-map to SDR otherwise. Tone-map verified in private Sway; passthrough unverified — no HDR panel on this host. Per-source mastering metadata not parsed yet.)
-- [x] Optional NVIDIA NVDEC support. (2026-12-18: explicit `use_nvdec` opt-in only; CUDA hwdevice → download to system NV12/P010 → existing software upload; fallback NVDEC → VA-API → software. **Live decode unverified** — pending maintainer-authorized test on the GTX 1650 Ti; gating verified by unit + integration tests.)
+- [x] Optional NVIDIA NVDEC support. (2026-12-18: explicit `use_nvdec` opt-in only; CUDA hwdevice → download to system NV12/P010 → existing software upload; fallback NVDEC → VA-API → software. **Live-verified** same day on the GTX 1650 Ti in a private headless session — `backend=nvdec`, frames advancing, 0 skips/discards. Wake-from-suspended unproven: runtime already `active`.)
 - [ ] Additional color-management capabilities.
 - [ ] Additional procedural effects.
 - [ ] Evaluate unrestricted shader support only if security and resource constraints can be satisfied.
@@ -326,6 +326,10 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — NVDEC live-verified (authorized)
+
+- Maintainer authorized a live test; run in a private headless Sway with sandbox config (`use_nvdec = true`): `status` showed `backend=nvdec`, frames advancing 61 → 123, `late_8ms=0 skipped=0 discarded_total=0`, no fallback log lines. Added durable gated integration test `nvdec_opt_in_decodes_when_available` (asserts nvdec backend iff an NVIDIA sysfs node is present). Caveat: NVIDIA runtime was `active` before the test — suspended→active wake behavior remains unproven and was not forced. See BENCHMARKS.md § NVDEC opt-in.
+
 ### 2026-12-18 — Opt-in NVDEC (item 3 of remaining-limitations fixes)
 
 - `use_nvdec` config (default false; effective only with `hardware_acceleration`): decoder tries FFmpeg CUDA hwdevice (`choose_cuda`) first, downloads CUDA frames to system memory via `av_hwframe_transfer_data` (+ `av_frame_copy_props`), and reuses the software upload path. Fallback chain NVDEC → VA-API → software reuses the existing retry pattern; `status` backend reports `nvdec` only when CUDA frames were actually produced. `GroupKey` carries the nvdec flag. Auto/AMD mode is untouched — the CUDA context is created in exactly one place, reached only on opt-in. `doctor` reports NVIDIA presence from sysfs vendor reads only (device never opened).
@@ -404,6 +408,6 @@ No additional optimization results have been measured at this checkpoint.
 
 Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, theme-switch during handoff, 8K playback and extended (multi-hour) leak profiling are maintainer-tested working on the live session (user-reported 2026-12-18, no raw dump archived — see BENCHMARKS.md § Maintainer-tested live conditions). Suspended NVIDIA behavior remains unverified.
 
-HDR output (passthrough where supported, tone-map otherwise) and opt-in NVDEC are implemented — NVDEC live decode is not yet verified. Arbitrary shader execution is not implemented. Timed idle unloading is implemented (OPT-001) and identical wallpapers are shared-decoded across monitors; the PSS floor is documented in BENCHMARKS.md.
+HDR output (passthrough where supported, tone-map otherwise) and opt-in NVDEC (live-verified on a GTX 1650 Ti; wake-from-suspended unproven) are implemented. Arbitrary shader execution is not implemented. Timed idle unloading is implemented (OPT-001) and identical wallpapers are shared-decoded across monitors; the PSS floor is documented in BENCHMARKS.md.
 
 The next development priority is measurable CPU and memory optimization while preserving original video quality and existing functionality.
