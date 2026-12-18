@@ -1,12 +1,17 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
+#[cfg(any(target_os = "linux", test))]
+use anyhow::{Context, ensure};
+#[cfg(any(target_os = "linux", test))]
+use std::collections::BTreeMap;
+#[cfg(target_os = "linux")]
 use std::{
-    collections::BTreeMap,
     fmt::Write,
     fs,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
+#[cfg(any(target_os = "linux", test))]
 fn field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines()
         .filter_map(|line| line.split_once(':'))
@@ -16,10 +21,12 @@ fn field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         .next()
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn number(text: &str, key: &str) -> Option<u64> {
     field(text, key)?.parse().ok()
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn stat(text: &str) -> Result<(u64, u64)> {
     // comm can contain spaces and closing parentheses. Fields after it start at 3.
     let fields: Vec<_> = text
@@ -35,6 +42,7 @@ fn stat(text: &str) -> Result<(u64, u64)> {
     ))
 }
 
+#[cfg(target_os = "linux")]
 fn switches(root: &Path) -> Result<BTreeMap<String, (u64, u64)>> {
     let mut tasks = BTreeMap::new();
     for task in fs::read_dir(root.join("task"))? {
@@ -53,12 +61,14 @@ fn switches(root: &Path) -> Result<BTreeMap<String, (u64, u64)>> {
     Ok(tasks)
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Default)]
 struct Gpu {
     engines: BTreeMap<(String, String), u64>,
     vram: BTreeMap<String, u64>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl Gpu {
     fn add(&mut self, info: &str) {
         let Some(id) = field(info, "drm-client-id") else {
@@ -95,6 +105,7 @@ impl Gpu {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn read(root: &Path, nodes: &[PathBuf]) -> Self {
         let mut gpu = Self::default();
         for fd in fs::read_dir(root.join("fd"))
@@ -122,14 +133,17 @@ impl Gpu {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn read(path: &Path) -> Option<String> {
     Some(fs::read_to_string(path).ok()?.trim().to_owned())
 }
 
+#[cfg(target_os = "linux")]
 fn runtime(device: &Path) -> String {
     read(&device.join("power/runtime_status")).unwrap_or_else(|| "n/a".into())
 }
 
+#[cfg(target_os = "linux")]
 fn watts(device: &Path) -> Option<f64> {
     if runtime(device) != "active" {
         return None;
@@ -144,11 +158,13 @@ fn watts(device: &Path) -> Option<f64> {
     Some(power.parse::<f64>().ok()? / 1e6)
 }
 
+#[cfg(target_os = "linux")]
 fn kib(value: Option<u64>) -> String {
     value.map_or_else(|| "n/a".into(), |n| format!("{n} KiB"))
 }
 
 /// Sample the daemon from the CLI, without opening a GPU device.
+#[cfg(target_os = "linux")]
 pub fn sample(pid: u32, seconds: u64) -> Result<String> {
     ensure!(seconds > 0, "sample duration must be positive");
     let root = PathBuf::from(format!("/proc/{pid}"));
@@ -243,6 +259,12 @@ pub fn sample(pid: u32, seconds: u64) -> Result<String> {
         )?;
     }
     Ok(out)
+}
+
+/// Process sampling is Linux-only (`/proc` and `/sys/bus/pci/devices`).
+#[cfg(not(target_os = "linux"))]
+pub fn sample(_pid: u32, _seconds: u64) -> Result<String> {
+    anyhow::bail!("process sampling is only supported on Linux")
 }
 
 #[cfg(test)]

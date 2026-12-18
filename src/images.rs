@@ -1,7 +1,8 @@
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     fs::File,
     io::BufReader,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -47,11 +48,14 @@ fn still(decoder: impl ImageDecoder) -> Result<Frames<'static>> {
 
 impl Images {
     pub fn open(path: &Path) -> Result<Self> {
+        #[cfg(unix)]
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
             .open(path)
             .with_context(|| format!("opening {}", path.display()))?;
+        #[cfg(not(unix))]
+        let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
         let metadata = file.metadata()?;
         ensure!(
             metadata.is_file() && metadata.len() <= MAX_FILE_BYTES,

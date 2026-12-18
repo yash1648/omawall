@@ -595,13 +595,13 @@ impl Decoder {
         // so the caller may unref right after.
         unsafe {
             let sent = avcodec_send_packet(self.audio_codec, packet);
-            if sent < 0 && sent != -libc::EAGAIN {
+            if sent < 0 && sent != -EAGAIN {
                 bail!("sending audio packet ({sent})");
             }
             let frame = Frame::new()?;
             loop {
                 let got = avcodec_receive_frame(self.audio_codec, frame.ptr);
-                if got == -libc::EAGAIN || got == EOF {
+                if got == -EAGAIN || got == EOF {
                     break;
                 }
                 check(got, "decoding audio")?;

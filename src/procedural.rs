@@ -1,7 +1,9 @@
 //! The owning output keeps its GLES3 context current for construction, draw and drop.
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use glow::{self as gl, HasContext};
-use std::{fs::File, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+use std::{borrow::Cow, fs::File, io::Read, path::Path};
 
 const LIMIT: usize = 1024;
 const EFFECTS: [&str; 4] = ["gradient", "particles", "waves", "noise"];
@@ -33,11 +35,14 @@ impl Style {
             path.is_absolute() && path.extension().is_some_and(|ext| ext == "owshader"),
             "expected a preset or absolute .owshader path"
         );
+        #[cfg(unix)]
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY)
             .open(path)
             .with_context(|| format!("opening {spec}"))?;
+        #[cfg(not(unix))]
+        let file = File::open(path).with_context(|| format!("opening {spec}"))?;
         ensure!(file.metadata()?.is_file(), "expected regular shader file");
         let mut text = String::new();
         file.take(LIMIT as u64 + 1).read_to_string(&mut text)?;
@@ -68,24 +73,42 @@ impl Style {
     }
 }
 
+fn shader_source(raw: &str) -> Cow<'_, str> {
+    if crate::platform::IS_GLES {
+        Cow::Borrowed(raw)
+    } else {
+        Cow::Owned(
+            raw.replacen("#version 300 es", "#version 330 core", 1)
+                .replace("precision highp float;\n", ""),
+        )
+    }
+}
+
 pub struct Procedural {
     gl: gl::Context,
     program: gl::Program,
+    vao: Option<gl::VertexArray>,
     frame: gl::UniformLocation,
 }
 
 impl Procedural {
     pub fn new(spec: &str) -> Result<Self> {
         let style = Style::load(spec)?;
-        // SAFETY: the output supplies a current GLES3 context and valid EGL loader.
+        // SAFETY: the output supplies a current GL/GLES context and valid loader.
         unsafe {
             let gl = gl::Context::from_loader_function(crate::egl::proc_address);
             let program = gl.create_program().map_err(|e| anyhow!(e))?;
+            let vao = if crate::platform::IS_GLES {
+                None
+            } else {
+                Some(gl.create_vertex_array().map_err(|e| anyhow!(e))?)
+            };
             let result = (|| {
                 for (kind, source) in [(gl::VERTEX_SHADER, VERTEX), (gl::FRAGMENT_SHADER, FRAGMENT)]
                 {
                     let shader = gl.create_shader(kind).map_err(|e| anyhow!(e))?;
-                    gl.shader_source(shader, source);
+                    let src = shader_source(source);
+                    gl.shader_source(shader, &src);
                     gl.compile_shader(shader);
                     gl.attach_shader(program, shader);
                     // Attached shaders stay alive until program deletion, including on error.
@@ -116,11 +139,15 @@ impl Procedural {
             })();
             gl.use_program(None);
             if result.is_err() {
+                if let Some(vao) = vao {
+                    gl.delete_vertex_array(vao);
+                }
                 gl.delete_program(program);
             }
             Ok(Self {
                 gl,
                 program,
+                vao,
                 frame: result?,
             })
         }
@@ -137,8 +164,14 @@ impl Procedural {
             let gl = &self.gl;
             gl.viewport(0, 0, width, height);
             gl.use_program(Some(self.program));
+            if let Some(vao) = self.vao {
+                gl.bind_vertex_array(Some(vao));
+            }
             gl.uniform_3_f32(Some(&self.frame), w as f32, h as f32, seconds);
             gl.draw_arrays(gl::TRIANGLES, 0, 3);
+            if self.vao.is_some() {
+                gl.bind_vertex_array(None);
+            }
             gl.use_program(None);
             let error = gl.get_error();
             ensure!(error == gl::NO_ERROR, "procedural GLES error {error:#x}");
@@ -150,7 +183,13 @@ impl Procedural {
 impl Drop for Procedural {
     fn drop(&mut self) {
         // SAFETY: output drops the renderer before releasing its current context.
-        unsafe { self.gl.delete_program(self.program) }
+        unsafe {
+            if let Some(vao) = self.vao {
+                self.gl.bind_vertex_array(None);
+                self.gl.delete_vertex_array(vao);
+            }
+            self.gl.delete_program(self.program);
+        }
     }
 }
 

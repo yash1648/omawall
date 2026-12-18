@@ -17,8 +17,8 @@ use windows_sys::Win32::{
     },
     System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryA},
     UI::WindowsAndMessaging::{
-        CS_OWNDC, CreateWindowExW, DestroyWindow, RegisterClassW, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOZORDER, SetWindowPos, WNDCLASSW, WS_POPUP,
+        CS_OWNDC, CreateWindowExW, DestroyWindow, IsWindow, RegisterClassW, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOZORDER, SetWindowPos, WNDCLASSW, WS_POPUP,
     },
 };
 
@@ -348,12 +348,16 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        // SAFETY: unbind if this window's DC is currently active, then release DC.
+        // SAFETY: unbind if this window's DC is currently active, then release DC
+        // only if the HWND is still live (Display::refresh_monitors or Display::drop
+        // may destroy the child HWND before Screen/Window drops).
         unsafe {
             if wglGetCurrentDC() == self.hdc {
                 wglMakeCurrent(null_mut(), null_mut());
             }
-            ReleaseDC(self.hwnd, self.hdc);
+            if IsWindow(self.hwnd) != 0 {
+                ReleaseDC(self.hwnd, self.hdc);
+            }
         }
     }
 }

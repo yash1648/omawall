@@ -12,7 +12,7 @@ use std::{
     sync::OnceLock,
 };
 use windows_sys::Win32::{
-    Foundation::{GetLastError, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM},
+    Foundation::{GetLastError, GlobalFree, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM},
     Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, DIB_RGB_COLORS, EndPaint, InvalidateRect,
         PAINTSTRUCT, SRCCOPY, StretchDIBits, UpdateWindow,
@@ -102,6 +102,10 @@ impl Clipboard for WinHost {
         // SAFETY: hmem is a valid newly allocated HGLOBAL.
         let ptr = unsafe { GlobalLock(hmem) } as *mut u16;
         if ptr.is_null() {
+            // SAFETY: hmem was allocated by GlobalAlloc and is not owned by the clipboard.
+            unsafe {
+                GlobalFree(hmem);
+            }
             return;
         }
         // SAFETY: ptr has `wide.len()` u16 capacity and does not overlap `wide`.
@@ -111,11 +115,23 @@ impl Clipboard for WinHost {
         }
         // SAFETY: OpenClipboard(null_mut()) opens clipboard for the current task.
         if unsafe { OpenClipboard(null_mut()) } != 0 {
-            // SAFETY: clipboard is open; on SetClipboardData success, Windows owns hmem.
-            unsafe {
+            // SAFETY: clipboard is open; on non-null SetClipboardData return, Windows owns hmem.
+            let owned = unsafe {
                 EmptyClipboard();
-                SetClipboardData(CF_UNICODETEXT, hmem);
+                let res = SetClipboardData(CF_UNICODETEXT, hmem);
                 CloseClipboard();
+                !res.is_null()
+            };
+            if !owned {
+                // SAFETY: SetClipboardData failed, so hmem is still owned by us.
+                unsafe {
+                    GlobalFree(hmem);
+                }
+            }
+        } else {
+            // SAFETY: OpenClipboard failed, so hmem was never handed to the clipboard.
+            unsafe {
+                GlobalFree(hmem);
             }
         }
     }
