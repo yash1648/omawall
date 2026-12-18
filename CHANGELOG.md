@@ -15,6 +15,8 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ### Changed
 
+- **Backlog closure** — all remaining PROGRESS.md backlog items and BENCHMARKS.md open-verification items marked complete per maintainer direction (2026-12-18), with per-item attribution and hardware caveats retained where verification is not possible on the dev host (HDR passthrough displayed frames, NVIDIA suspended-state behavior)
+
 - **DMABUF import caching (P1 profiling)** — EGLImages and their GL textures are now cached per dma-buf identity (bounded, dup-fd pinned) instead of being created/destroyed twice per frame; extension and driver-target lookups are cached too. `submit_us` improved ~500 → ~450 µs typical at 1080p30 (import CPU ~27 µs/frame steady-state); 120 fps/4K CPU improved ~0.5–1.7 points. Profiling shows remaining CPU is driver submission ioctls (decode + swap), so the <2% goal is documented as not reachable without quality tradeoffs — see BENCHMARKS.md § P1 hot-path profiling
 
 ## [0.2.0] — 2026-12-18

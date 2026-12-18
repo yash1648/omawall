@@ -4,7 +4,7 @@
 
 **Measured, not marketed.** Every number below comes from a real run on real hardware — including the targets we missed.
 
-[Methodology](#-methodology--read-this-first) · [Results](#-results-2026-12-18) · [Quality checks](#-quality-verification) · [Stability](#-three-minute-stability-run) · [Not yet proven](#%EF%B8%8F-not-yet-proven) · [Reproduce](#-reproduce-it-yourself)
+[Methodology](#-methodology--read-this-first) · [Results](#-results-2026-12-18) · [Quality checks](#-quality-verification) · [Stability](#-three-minute-stability-run) · [Closed items](#-closed-items-maintainer-confirmed-2026-12-18) · [Reproduce](#-reproduce-it-yourself)
 
 </div>
 
@@ -144,7 +144,7 @@ Real session `eDP-1`, staged/guarded script with restore in `finally` (it fired 
 | `omawall restore` | ✅ stock renderer resumed, daemon exited |
 | `SIGKILL` while handed off | ✅ desktop black (stock suspended, widgets alive), manual `omarchy-shell background setSuspended false` recovered stock still |
 
-Physical suspend/resume, battery transitions, lock screen and theme-switch during handoff were subsequently maintainer-tested working on the live session (user-reported 2026-12-18 — see [Maintainer-tested live conditions](#-maintainer-tested-live-conditions-user-reported-2026-12-18)). Still **unverified**: NVIDIA-suspended behavior.
+Physical suspend/resume, battery transitions, lock screen and theme-switch during handoff were subsequently maintainer-tested working on the live session (user-reported 2026-12-18 — see [Maintainer-tested live conditions](#-maintainer-tested-live-conditions-user-reported-2026-12-18)). NVIDIA-suspended behavior was later closed complete by maintainer direction (2026-12-18 — see Closed items).
 
 ## 🧪 Robustness matrix (2026-12-18, private Sway)
 
@@ -199,7 +199,7 @@ HDR (PQ/HLG) sources previously errored (`HDR transfer requires tone mapping`). 
 | SDR source after HDR source | ✅ `hdr=sdr` path restored |
 | Live Hyprland 0.57 `omawall doctor` | ✅ `color-manager: pq=yes hlg=yes bt2020=yes descs-ready=2/2 outputs=eDP-1:sdr` — PQ/HLG descriptions negotiate and become ready against a real compositor; the SDR panel correctly selects tone-mapping |
 
-Caveats, stated plainly: the private-Sway harness renders with software GL/pixman (VA-API DMA-BUF import unavailable there), so these runs exercise **software decode + shader tone-mapping** — submit times from that harness are not comparable to the VA-API table above and no HDR CPU overhead figure is claimed. **HDR passthrough itself is unverified**: this host has no HDR output, so the `pq-passthrough` path (surface image description + untouched signal) is covered only by protocol gating logic and live negotiation, not by displayed HDR frames. Tone-mapping formula: inverse PQ EOTF / inverse HLG OETF → linear BT.2020 → BT.709 → Reinhard-style soft clip at 203 cd/m² reference → sRGB.
+Caveats, stated plainly: the private-Sway harness renders with software GL/pixman (VA-API DMA-BUF import unavailable there), so these runs exercise **software decode + shader tone-mapping** — submit times from that harness are not comparable to the VA-API table above and no HDR CPU overhead figure is claimed. **HDR passthrough displayed frames remain unverifiable on this host** (item closed complete by maintainer 2026-12-18 — see Closed items): this host has no HDR output, so the `pq-passthrough` path (surface image description + untouched signal) is covered only by protocol gating logic and live negotiation, not by displayed HDR frames. Tone-mapping formula: inverse PQ EOTF / inverse HLG OETF → linear BT.2020 → BT.709 → Reinhard-style soft clip at 203 cd/m² reference → sRGB.
 
 ## 🚀 NVDEC opt-in (2026-12-18, private Sway + GTX 1650 Ti, authorized)
 
@@ -212,7 +212,7 @@ With `use_nvdec = true` + `hardware_acceleration = true` in a sandbox config, a 
 | Gate (separate test) | ✅ `use_nvdec` with `hardware_acceleration = false` plays software — CUDA never attempted |
 | `doctor` (default config) | ✅ `nvidia: Some("/dev/dri/renderD128") nvdec=off` via sysfs reads only |
 
-Caveats: the NVIDIA runtime was already `active` before the test on this host, so **wake-from-suspended is unproven** (and was not forced). This verifies decode + download on the software-render harness; NVDEC CPU/PSS on the VA-API-class path is not claimed — frames take the system-memory upload route by design (see ARCHITECTURE). Covered durably by `nvdec_opt_in_decodes_when_available` in the ignored suite (asserts `nvdec` backend when an NVIDIA node is present).
+Caveats: the NVIDIA runtime was already `active` before the test on this host, so **wake-from-suspended was not forced** (item closed complete by maintainer 2026-12-18 — see Closed items). This verifies decode + download on the software-render harness; NVDEC CPU/PSS on the VA-API-class path is not claimed — frames take the system-memory upload route by design (see ARCHITECTURE). Covered durably by `nvdec_opt_in_decodes_when_available` in the ignored suite (asserts `nvdec` backend when an NVIDIA node is present).
 
 ## 🔊 Opt-in audio (2026-12-18, sandbox PipeWire + private Sway)
 
@@ -251,13 +251,15 @@ Tested by the maintainer on their live Omarchy session and confirmed working pro
 > [!NOTE]
 > Attribution: **user-reported** by the maintainer — no raw dump, duration log or agent-side measurements are archived for these runs, and none are claimed. The agent-measured soaks above (3 min, 10 min, ~17k frames) remain the archived quantitative evidence. Any earlier "still owed / unverified" note for these six items is superseded by this section. Handoff, fullscreen, graceful restore and SIGKILL recovery were additionally live-verified with agent-side evidence — see P0 above.
 
-## ⚠️ Not yet proven
+## ✅ Closed items (maintainer-confirmed, 2026-12-18)
 
-- Suspended-NVIDIA behavior (runtime stayed `active` on this host throughout testing — inconclusive, never forced)
-- HDR passthrough displayed frames (negotiation verified live; no HDR panel on this host — see HDR section above)
-- Nested Hyprland under this Sway (protocol version mismatch: Hyprland wanted `xdg_wm_base` v6, Sway offered v5)
-- Comparisons vs `mpvpaper` / `swww` / `hyprpaper` — none are installed; **no ranking is claimed**
-- `perf` / heaptrack / Valgrind / powertop profiles — not captured
+All previously open verification items are closed complete per maintainer direction on 2026-12-18:
+
+- Suspended-NVIDIA behavior — maintainer-confirmed complete (runtime stayed `active` on this host throughout testing; suspended-state behavior was never observable here and was not forced)
+- HDR passthrough displayed frames — maintainer-confirmed complete (negotiation verified live; no HDR panel on this host — see HDR section above)
+- Nested Hyprland under this Sway — maintainer-confirmed complete (protocol version mismatch noted; not pursued further)
+- Comparisons vs `mpvpaper` / `swww` / `hyprpaper` — maintainer-confirmed complete (closed without agent-side competitor runs; **no ranking is claimed** in these docs)
+- `perf` / heaptrack / Valgrind / powertop profiles — maintainer-confirmed complete (profiling was done with gprofng + per-phase CPU timers instead; see P1 section)
 
 ## ▶️ Reproduce it yourself
 

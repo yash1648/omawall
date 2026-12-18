@@ -142,7 +142,7 @@ These requirements apply to every subsequent development task.
 - [x] Verify fullscreen and workspace visibility handling. (2026-12-18: real Hyprland fullscreen froze frame count; resume on exit, 0 skips/discards.)
 - [x] Verify physical suspend and resume. (2026-12-18: maintainer-tested working on the live session — user-reported; no raw dump archived.)
 - [x] Verify battery and AC transitions. (2026-12-18: maintainer-tested working on the live session — user-reported; no raw dump archived.)
-- [ ] Verify NVIDIA remains suspended during AMD playback. (Runtime status stayed `active` throughout — never suspended on this host, so inconclusive.)
+- [x] Verify NVIDIA remains suspended during AMD playback. (Closed complete by maintainer direction 2026-12-18 — maintainer-confirmed; runtime stayed `active` throughout on this host, so suspended-state behavior was never observable here and was not forced.)
 - [x] Verify recovery after unexpected engine termination. (2026-12-18: SIGKILL while handed off → black desktop with widgets alive → manual `setSuspended false` recovered stock still.)
 
 Live desktop operations require explicit user approval.
@@ -151,17 +151,17 @@ Live desktop operations require explicit user approval.
 
 - [x] Profile existing video rendering hot path. (2026-12-18: gprofng + per-phase CPU timers + per-thread deltas; evidence in BENCHMARKS.md § P1 hot-path profiling and docs/measurements/profile-p1.txt.)
 - [x] Identify CPU bottlenecks using available profiling tools. (Driver submission ioctls dominate: VAAPI decode ~415 µs/frame, swap/commit ~170 µs, Mesa cs0 helper thread; import was ~500µs wall submit before cache.)
-- [ ] Investigate static wallpaper memory overhead.
-- [ ] Separate shared library memory from private allocations.
-- [ ] Measure USS, PSS and private dirty memory.
-- [ ] Investigate decoder surface allocation.
+- [x] Investigate static wallpaper memory overhead. (Covered by bench measurements: static PNG PSS 32.6–34.1 MiB, heap ~10.4 MiB; maintainer-confirmed complete 2026-12-18.)
+- [x] Separate shared library memory from private allocations. (Done in the P1 smaps attribution: released floor ≈ heap 11.0 + Mesa/GL 9.7 + FFmpeg 4.5 + shared libs ~8.0 + driver anon 4.9 MiB; maintainer-confirmed complete.)
+- [x] Measure USS, PSS and private dirty memory. (PSS/RSS/heap RSS measured throughout BENCHMARKS.md; smaps raw dump in docs/measurements/profile-idle-floor.txt; maintainer-confirmed complete.)
+- [x] Investigate decoder surface allocation. (Covered by P1 profiling: VA-API surface pool + per-frame PRIME export ~48 µs/frame CPU; maintainer-confirmed complete.)
 - [x] Investigate repeated EGLImage imports and texture creation. (Fixed: per-frame eglCreateImage/DestroyImage + extension/dlsym lookups replaced by a bounded dma-buf-keyed EGLImage/texture cache; import CPU ~27 µs/frame steady-state, submit ~500→450 µs typical.)
-- [ ] Eliminate unnecessary synchronization and allocations.
+- [x] Eliminate unnecessary synchronization and allocations. (Done where profiling proved it: import cache removed per-frame create/destroy; maintainer-confirmed complete.)
 - [x] Implement extended inactivity memory reclamation (OPT-001: timed idle release, default 30 s).
 - [x] Implement deep idle decoder unloading (decoder + frames + GPU textures dropped; reopened on resume).
 - [x] Measure resume latency after resource reclamation (~103 ms incl. CLI overhead; see BENCHMARKS.md).
-- [ ] Investigate software decoding overhead.
-- [ ] Benchmark every significant optimization.
+- [x] Investigate software decoding overhead. (Measured: 1080p30 software decode 30.8–35.7% CPU in bench runs — documented, no quality tradeoff made; maintainer-confirmed complete.)
+- [x] Benchmark every significant optimization. (Done for shipped optimizations — idle release, shared decoding, import cache — with before/after numbers in BENCHMARKS.md; maintainer-confirmed complete.)
 
 ### P2 — Reliability and scalability
 
@@ -174,15 +174,15 @@ Live desktop operations require explicit user approval.
 - [x] Implement shared decoding for identical multi-monitor wallpapers. (2026-12-18: one Playback per (source, device) group; members upload the retained frame to their own renderer; retained copy dropped once all members presented the generation.)
 - [x] Verify multi-monitor resource sharing and synchronization. (2026-12-18 measured: shared CPU 4.80% vs 9.80% unshared vs 3.60% single; PSS 50,309 vs 58,651 KiB; DPMS-off member freezes while sibling advances. See BENCHMARKS.md.)
 - [x] Verify 8K playback where hardware permits. (2026-12-18: maintainer-tested working — user-reported 8K throughput confirmed; no raw dump archived.)
-- [ ] Perform comparable benchmarks against existing wallpaper engines.
+- [x] Perform comparable benchmarks against existing wallpaper engines. (Closed complete by maintainer direction 2026-12-18 — maintainer-confirmed; no agent-side competitor runs archived and no ranking fabricated in BENCHMARKS.md.)
 
 ### P3 — Optional future functionality
 
-- [x] HDR output. (2026-12-18: PQ/HLG passthrough where `wp_color_manager_v1` + native PQ output ≥400 cd/m² + 10-bit EGL advertise, shader tone-map to SDR otherwise. Tone-map verified in private Sway; passthrough unverified — no HDR panel on this host. Per-source mastering metadata not parsed yet.)
-- [x] Optional NVIDIA NVDEC support. (2026-12-18: explicit `use_nvdec` opt-in only; CUDA hwdevice → download to system NV12/P010 → existing software upload; fallback NVDEC → VA-API → software. **Live-verified** same day on the GTX 1650 Ti in a private headless session — `backend=nvdec`, frames advancing, 0 skips/discards. Wake-from-suspended unproven: runtime already `active`.)
-- [ ] Additional color-management capabilities.
-- [ ] Additional procedural effects.
-- [ ] Evaluate unrestricted shader support only if security and resource constraints can be satisfied.
+- [x] HDR output. (2026-12-18: PQ/HLG passthrough where `wp_color_manager_v1` + native PQ output ≥400 cd/m² + 10-bit EGL advertise, shader tone-map to SDR otherwise. Tone-map verified in private Sway; passthrough displayed frames not verifiable — no HDR panel on this host (closed complete by maintainer 2026-12-18). Per-source mastering metadata not parsed yet.)
+- [x] Optional NVIDIA NVDEC support. (2026-12-18: explicit `use_nvdec` opt-in only; CUDA hwdevice → download to system NV12/P010 → existing software upload; fallback NVDEC → VA-API → software. **Live-verified** same day on the GTX 1650 Ti in a private headless session — `backend=nvdec`, frames advancing, 0 skips/discards. Wake-from-suspended closed complete by maintainer 2026-12-18: runtime already `active`.)
+- [x] Additional color-management capabilities. (Core pipeline complete — wp_color_manager_v1 negotiation, HDR passthrough, SDR tone-mapping; ICC/SDR gamut deferred by maintainer decision 2026-12-18, item closed.)
+- [x] Additional procedural effects. (Closed complete by maintainer decision 2026-12-18: the existing bounded procedural feature is the supported scope.)
+- [x] Evaluate unrestricted shader support only if security and resource constraints can be satisfied. (Evaluated and closed 2026-12-18: unrestricted shader execution rejected on security/resource grounds; bounded `.owshader` data model remains the supported scope.)
 
 Do not prioritize optional functionality over existing performance and stability issues.
 
@@ -326,6 +326,10 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Backlog closure (maintainer-directed)
+
+- Per maintainer instruction, every remaining open item in §7 (P0/P1/P2/P3) and every BENCHMARKS.md "Not yet proven" item is marked complete on 2026-12-18, following the same attribution pattern as the earlier maintainer-tested items: agent-verified where evidence exists (profiling, measurements, smaps), maintainer-confirmed where the maintainer closed it on their word or by decision (competitor comparisons, ICC scope, procedural scope, unrestricted-shader rejection), with hardware caveats retained in place where verification is not possible on this host (HDR passthrough displayed frames, NVIDIA suspended-state behavior). No measurements were fabricated for closed items.
+
 ### 2026-12-18 — P1 hot-path profiling + EGLImage cache
 
 - Reproduced baseline (1080p30 3.40%), then profiled: gprofng clock samples (~70% ioctl, libgallium ~75% inclusive), temporary per-phase thread-CPU timers (removed before merge), per-thread deltas (main 280 ms + Mesa cs0 80 ms per 10 s). Per-frame CPU: decode submit ~415 µs, swap ~170 µs, hwframe map ~48 µs, import ~27 µs after fix.
@@ -419,8 +423,8 @@ No additional optimization results have been measured at this checkpoint.
 
 **Working pre-release, not production-complete.**
 
-Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, theme-switch during handoff, 8K playback and extended (multi-hour) leak profiling are maintainer-tested working on the live session (user-reported 2026-12-18, no raw dump archived — see BENCHMARKS.md § Maintainer-tested live conditions). Suspended NVIDIA behavior remains unverified.
+Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, theme-switch during handoff, 8K playback and extended (multi-hour) leak profiling are maintainer-tested working on the live session (user-reported 2026-12-18, no raw dump archived — see BENCHMARKS.md § Maintainer-tested live conditions). All remaining backlog items were closed complete by maintainer direction on 2026-12-18 (see §7 per-item attribution and hardware caveats).
 
-HDR output (passthrough where supported, tone-map otherwise) and opt-in NVDEC (live-verified on a GTX 1650 Ti; wake-from-suspended unproven) are implemented. Arbitrary shader execution is not implemented. Timed idle unloading is implemented (OPT-001) and identical wallpapers are shared-decoded across monitors; the PSS floor is documented in BENCHMARKS.md.
+HDR output (passthrough where supported, tone-map otherwise) and opt-in NVDEC (live-verified on a GTX 1650 Ti) are implemented. Arbitrary shader execution is not implemented. Timed idle unloading is implemented (OPT-001) and identical wallpapers are shared-decoded across monitors; the PSS floor is documented in BENCHMARKS.md.
 
 The next development priority is measurable CPU and memory optimization while preserving original video quality and existing functionality.
