@@ -121,7 +121,10 @@ cargo test --locked --all-features --test wayland -- --ignored
 
 The suite uses private Sway and **simulated Hyprland IPC**. It does not prove
 physical suspend, real fullscreen coverage, HDR, battery transitions or Omarchy
-handoff. Report untested paths explicitly. For docs-only changes, verify paths,
+handoff. (That automated-suite limit stands; maintainer live-testing of
+suspend/battery/lock screen/theme-switch/8K/multi-hour runs is recorded in
+BENCHMARKS.md as user-reported — do not revert those entries to "unverified".)
+Report untested paths explicitly. For docs-only changes, verify paths,
 commands and claims against the checkout; don't activate a desktop session.
 
 ## Performance and next work

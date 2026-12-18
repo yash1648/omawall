@@ -127,7 +127,7 @@ Omawall's side of the contract:
 4. **Theme following** — `omawall theme` resolves the current Omarchy background symlink; the optional `theme-set` hook keeps it current across theme switches
 
 > [!WARNING]
-> Live-verified 2026-12-18 (authorized): staged `blocked_by`, handoff rendering behind intact widgets, graceful `restore`, real-fullscreen pause/resume, and manual recovery after `SIGKILL` — evidence in [BENCHMARKS.md](BENCHMARKS.md#-p0--live-omarchy-validation-2026-12-18-authorized). External wallpaper changes after handoff are not arbitrated. Physical suspend, battery transitions, lock screen and theme-switch-during-handoff remain unverified — see [PROGRESS.md](PROGRESS.md#-p0--critical-compatibility-and-correctness).
+> Live-verified 2026-12-18 (authorized): staged `blocked_by`, handoff rendering behind intact widgets, graceful `restore`, real-fullscreen pause/resume, and manual recovery after `SIGKILL` — evidence in [BENCHMARKS.md](BENCHMARKS.md#-p0--live-omarchy-validation-2026-12-18-authorized). External wallpaper changes after handoff are not arbitrated. Physical suspend/resume, battery transitions, lock screen and theme-switch-during-handoff are maintainer-tested working on a live session (user-reported 2026-12-18, no raw dump archived — see [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18) and [PROGRESS.md](PROGRESS.md#-p0--critical-compatibility-and-correctness)).
 
 ## 🔒 Trust model
 

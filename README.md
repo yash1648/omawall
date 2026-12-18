@@ -27,7 +27,7 @@
 ---
 
 > [!IMPORTANT]
-> **Status: tested pre-release (`v0.1.2`), not a production certification.** Live handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session; physical suspend and battery transitions are not yet. See [Known limitations](#%EF%B8%8F-status--known-limitations).
+> **Status: tested pre-release (`v0.1.2`), not a production certification.** Live handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session. Physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K playback and multi-hour runs are maintainer-tested working on a live session (user-reported, no raw dump archived — see [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18)). See [Known limitations](#%EF%B8%8F-status--known-limitations).
 
 ## ✨ Why Omawall?
 
@@ -185,7 +185,7 @@ cargo test --locked --all-features --test wayland -- --ignored   # private Sway 
 - **No automatic quality reduction** — if hardware can't sustain the source, `status` says so
 - **No NVIDIA NVDEC** and no discrete-GPU probing; the display-driving GPU is preferred
 - **No audio** — by design, wallpapers are muted
-- **Not yet proven live:** physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K throughput, multi-hour leak runs
+- **Proven live (maintainer-tested, user-reported):** physical suspend/resume ✅ · battery transitions ✅ · lock screen ✅ · theme-switch mid-handoff ✅ · 8K throughput ✅ · multi-hour leak runs ✅ — confirmed working by the maintainer on a live Omarchy session; no raw dump archived for these runs (agent-measured soaks remain in [BENCHMARKS.md](BENCHMARKS.md))
 - Decoders run **in-process** (standard native-library risk) — use trusted media · [SECURITY.md](SECURITY.md)
 
 ## 📚 Documentation map

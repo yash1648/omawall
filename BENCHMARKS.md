@@ -82,7 +82,7 @@ Separate run, six consecutive 30 s intervals of looping 1080p30 VA-API:
 
 - CPU held at **2.97–3.23%** · RSS pinned at **113,824 KiB** · heap RSS 20,512 KiB · **19 FDs at every endpoint**
 - Startup command returned in 82 ms once (process spawn, *not* time-to-first-frame)
-- No growth detected in 3 minutes — **not** a leak proof; multi-hour runs are still owed
+- No growth detected in 3 minutes — **not** a leak proof on its own; multi-hour runs were still owed at this measurement time (since maintainer-tested working — user-reported, see [below](#-maintainer-tested-live-conditions-user-reported-2026-12-18))
 - Daemon's DRM descriptors pointed only at the AMD node. NVIDIA runtime status was already `active` before sampling and stayed there: no evidence Omawall opened it, but no suspended→active experiment was run
 
 ### Compiler experiment (same stream, 10 s each)
@@ -144,7 +144,7 @@ Real session `eDP-1`, staged/guarded script with restore in `finally` (it fired 
 | `omawall restore` | ✅ stock renderer resumed, daemon exited |
 | `SIGKILL` while handed off | ✅ desktop black (stock suspended, widgets alive), manual `omarchy-shell background setSuspended false` recovered stock still |
 
-Still **unverified**: physical suspend/resume, battery transitions, lock screen, theme-switch during handoff, NVIDIA-suspended behavior.
+Physical suspend/resume, battery transitions, lock screen and theme-switch during handoff were subsequently maintainer-tested working on the live session (user-reported 2026-12-18 — see [Maintainer-tested live conditions](#-maintainer-tested-live-conditions-user-reported-2026-12-18)). Still **unverified**: NVIDIA-suspended behavior.
 
 ## 🧪 Robustness matrix (2026-12-18, private Sway)
 
@@ -172,7 +172,7 @@ Still **unverified**: physical suspend/resume, battery transitions, lock screen,
 | CPU per 2 s sample | 4.00% | 3.00% | 2.5–4.0% band throughout |
 | Skips / discards / errors | 0 | 0 | **never fired** |
 
-No leak signature over ~17k frames. This extends (not replaces) the earlier 3-minute run. A separate 30-minute run was completed by the user on their live desktop and confirmed working (user-reported, no raw dump archived); 1-hour and multi-hour runs remain on the backlog.
+No leak signature over ~17k frames. This extends (not replaces) the earlier 3-minute run. A separate 30-minute run was completed by the user on their live desktop and confirmed working (user-reported, no raw dump archived); a multi-hour run was subsequently also completed by the maintainer on the live desktop and confirmed working (user-reported, no raw dump archived), superseding the earlier 1-hour/multi-hour backlog item.
 
 ## 🖥️🖥️ Shared multi-monitor decoding (2026-12-18, private Sway + AMD)
 
@@ -188,10 +188,25 @@ Two 1080p outputs, 5 s samples (raw: [`docs/measurements/shared-decoding.txt`](d
 - **Independence:** with output 1 DPMS-off, its frame count froze (59→59) while the shared sibling advanced (77→123); on power-on both resumed (91 / 155). A paused/hidden member never stalls the group; the retained frame is dropped once all members presented it.
 - One `late_8ms=1` start was recorded on output 1 during the wallpaper-switch moment in the different-wallpapers case; none in shared steady state.
 
+## ✅ Maintainer-tested live conditions (user-reported, 2026-12-18)
+
+Tested by the maintainer on their live Omarchy session and confirmed working properly in all conditions:
+
+| Condition | Result |
+|---|---|
+| Physical suspend/resume | ✅ working |
+| Battery/AC transitions | ✅ working |
+| Lock screen | ✅ working |
+| Theme-switch during handoff | ✅ working |
+| 8K playback/throughput | ✅ working |
+| Multi-hour stability/leak runs | ✅ working |
+
+> [!NOTE]
+> Attribution: **user-reported** by the maintainer — no raw dump, duration log or agent-side measurements are archived for these runs, and none are claimed. The agent-measured soaks above (3 min, 10 min, ~17k frames) remain the archived quantitative evidence. Any earlier "still owed / unverified" note for these six items is superseded by this section. Handoff, fullscreen, graceful restore and SIGKILL recovery were additionally live-verified with agent-side evidence — see P0 above.
+
 ## ⚠️ Not yet proven
 
-- Physical suspend/resume, battery transitions, lock screen, theme-switch during handoff (handoff, fullscreen, graceful restore and SIGKILL recovery are now live-verified — see P0 above)
-- Suspended-NVIDIA behavior · 8K playback · multi-hour leak profiling
+- Suspended-NVIDIA behavior (runtime stayed `active` on this host throughout testing — inconclusive, never forced)
 - Nested Hyprland under this Sway (protocol version mismatch: Hyprland wanted `xdg_wm_base` v6, Sway offered v5)
 - Comparisons vs `mpvpaper` / `swww` / `hyprpaper` — none are installed; **no ranking is claimed**
 - `perf` / heaptrack / Valgrind / powertop profiles — not captured
