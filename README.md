@@ -39,16 +39,17 @@
 ## 🚀 Quick start
 
 ```sh
-# 1 — install (pick your method; details in INSTALLATION.md)
-cargo build --release --locked
-packaging/install.sh                 # or: cargo install --path . --locked · or makepkg -si in packaging/
+# 1 — install (pick one; details in INSTALLATION.md)
+curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash   # latest release binary, checksum-verified
+# …or build from source:
+cargo build --release --locked && packaging/install.sh
 
-# 2 — check your session
+# 2 — guided first run: pick a wallpaper, optionally save it as default,
+#     enable autostart, and hand off from Omarchy's stock background
+omawall setup
+
+# 3 — check your session and watch it think
 omawall doctor
-
-# 3 — set a wallpaper and watch it think
-omawall list-monitors
-omawall set "$HOME/Pictures/Wallpapers/video.mp4"
 omawall status
 omawall benchmark 10                 # live CPU / memory / GPU sample of the daemon
 ```

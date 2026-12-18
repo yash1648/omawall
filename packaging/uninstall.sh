@@ -9,3 +9,17 @@ if [[ ! -L $link ]] || ! cmp -s <(readlink -n -- "$link") <(printf %s "$root/tar
     exit 1
 fi
 unlink -- "$link"
+
+# Remove desktop entry + icon only if they still match this checkout's copies.
+share=${link%/bin/omawall}/share
+for pair in \
+    "$root/packaging/omawall.desktop:$share/applications/omawall.desktop" \
+    "$root/packaging/icons/omawall.svg:$share/icons/hicolor/scalable/apps/omawall.svg"; do
+    src=${pair%%:*}
+    dst=${pair##*:}
+    if [[ -f $dst ]] && cmp -s -- "$src" "$dst"; then
+        unlink -- "$dst"
+    elif [[ -e $dst ]]; then
+        echo "Leaving $dst (modified or not ours)"
+    fi
+done

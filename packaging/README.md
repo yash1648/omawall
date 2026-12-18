@@ -18,6 +18,7 @@
 | `install.sh` / `uninstall.sh` | Checkout-link installer — symlinks the release binary, refuses to overwrite or remove anything that isn't its own link |
 | `omawall.service` | Foreground `omawall run` user unit with restart-on-failure |
 | `theme-set` | Omarchy theme-switch hook: forwards `omawall theme` to a running engine |
+| `omawall.desktop` + `icons/omawall.svg` | Launcher entry (with Pause/Resume/Stop actions) and icon; installed without overwriting existing files |
 | `hyprland.conf` · `hyprland.lua` | Autostart snippets matching each Hyprland config format — pick **one**, or use the service |
 
 ## Quick reference
