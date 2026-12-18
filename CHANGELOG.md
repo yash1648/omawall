@@ -13,6 +13,8 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-18
+
 ### Added
 
 - **`omawall autostart enable|disable|status`** — reboot/login autostart that works for every install method: the binary embeds `packaging/omawall.service` and installs it to `~/.config/systemd/user/` when the Arch package hasn't provided it, then enables it (skipping `--now` when an engine is already running so no second instance collides). `doctor` reports autostart state; the checkout installer now also installs the (disabled) unit template with preserve-if-modified semantics. `setup --autostart` uses the same path
@@ -89,7 +91,8 @@ First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprlan
 - No shared decoding across monitors; no deep-idle resource release
 - Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
 
-[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/yash1648/omawall/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/yash1648/omawall/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/yash1648/omawall/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/yash1648/omawall/compare/v0.1.0...v0.1.1
