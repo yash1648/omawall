@@ -179,7 +179,7 @@ Live desktop operations require explicit user approval.
 ### P3 — Optional future functionality
 
 - [x] HDR output. (2026-12-18: PQ/HLG passthrough where `wp_color_manager_v1` + native PQ output ≥400 cd/m² + 10-bit EGL advertise, shader tone-map to SDR otherwise. Tone-map verified in private Sway; passthrough unverified — no HDR panel on this host. Per-source mastering metadata not parsed yet.)
-- [ ] Optional NVIDIA NVDEC support.
+- [x] Optional NVIDIA NVDEC support. (2026-12-18: explicit `use_nvdec` opt-in only; CUDA hwdevice → download to system NV12/P010 → existing software upload; fallback NVDEC → VA-API → software. **Live decode unverified** — pending maintainer-authorized test on the GTX 1650 Ti; gating verified by unit + integration tests.)
 - [ ] Additional color-management capabilities.
 - [ ] Additional procedural effects.
 - [ ] Evaluate unrestricted shader support only if security and resource constraints can be satisfied.
@@ -326,6 +326,12 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Opt-in NVDEC (item 3 of remaining-limitations fixes)
+
+- `use_nvdec` config (default false; effective only with `hardware_acceleration`): decoder tries FFmpeg CUDA hwdevice (`choose_cuda`) first, downloads CUDA frames to system memory via `av_hwframe_transfer_data` (+ `av_frame_copy_props`), and reuses the software upload path. Fallback chain NVDEC → VA-API → software reuses the existing retry pattern; `status` backend reports `nvdec` only when CUDA frames were actually produced. `GroupKey` carries the nvdec flag. Auto/AMD mode is untouched — the CUDA context is created in exactly one place, reached only on opt-in. `doctor` reports NVIDIA presence from sysfs vendor reads only (device never opened).
+- Verified without touching the GPU: config gate unit tests (27/29 total), integration test proving `use_nvdec=true` + `hardware_acceleration=false` plays software and never attempts CUDA, live `doctor` shows `nvidia: Some("/dev/dri/renderD128") nvdec=off`. **Live NVDEC decode deliberately not exercised** — needs maintainer authorization (may power on the dGPU); that test is the remaining step for this item.
+- Queued next: opt-in audio (final item). Decoder isolation stays documented tradeoff.
+
 ### 2026-12-18 — Opt-in Adaptive profile (item 2 of remaining-limitations fixes)
 
 - New `adaptive` profile: per-group state machine steps the presentation FPS cap full → 60 → 30 → 15 when ≥10% of a 60-frame window starts >8 ms late; steps back up only after three consecutive clean windows (hysteresis, unit-tested). Configured monitor/global `max_fps` and battery caps remain ceilings (`min_cap`). Quality/Performance never adapt. `status` gains `adaptive_fps=full|60|30|15|off`; reset on profile switch/reload.
@@ -398,6 +404,6 @@ No additional optimization results have been measured at this checkpoint.
 
 Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, theme-switch during handoff, 8K playback and extended (multi-hour) leak profiling are maintainer-tested working on the live session (user-reported 2026-12-18, no raw dump archived — see BENCHMARKS.md § Maintainer-tested live conditions). Suspended NVIDIA behavior remains unverified.
 
-HDR output, NVDEC and arbitrary shader execution are not currently implemented. Timed idle unloading is implemented (OPT-001) and identical wallpapers are shared-decoded across monitors; the PSS floor is documented in BENCHMARKS.md.
+HDR output (passthrough where supported, tone-map otherwise) and opt-in NVDEC are implemented — NVDEC live decode is not yet verified. Arbitrary shader execution is not implemented. Timed idle unloading is implemented (OPT-001) and identical wallpapers are shared-decoded across monitors; the PSS floor is documented in BENCHMARKS.md.
 
 The next development priority is measurable CPU and memory optimization while preserving original video quality and existing functionality.
