@@ -165,7 +165,7 @@ cargo test --locked --test wayland -- --ignored   # private headless Sway integr
 - **No automatic quality reduction.** If hardware can't sustain the source, Omawall reports it via `status` instead of silently degrading.
 - **No NVIDIA NVDEC** and no discrete-GPU probing. The integrated GPU driving the display is preferred.
 - **Per-output decoders** — identical wallpapers on two monitors are decoded twice (shared decoding is future work).
-- **Paused state retains resources** for instant resume; deep idle unloading is not implemented.
+- **Paused state eventually releases resources:** after `idle_release_secs` (default 30 s) of continuous pause the decoder and GPU textures are dropped and reopened on resume (~100 ms). Short pauses still resume instantly.
 - **Not yet proven live:** Omarchy handoff/restore, physical suspend, battery transitions, 8K throughput, multi-hour leak behavior.
 - Decoders run **in-process** (standard native-library risk) — use trusted local media. See [SECURITY.md](SECURITY.md).
 

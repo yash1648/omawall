@@ -324,6 +324,39 @@ impl Decoder {
         self.hardware
     }
 
+    /// Seek near `pos` (keyframe at or before it) and rebase the timeline so
+    /// the next decoded frame stamps at approximately `pos`. Used to resume
+    /// after idle release without decoding from the start of the file.
+    pub fn seek_to(&mut self, pos: Duration) -> Result<()> {
+        self.first = None;
+        // SAFETY: format/codec/stream are initialized by init() and stay valid.
+        unsafe {
+            let stream = *(*self.format).streams.add(self.stream as usize);
+            let tb = (*stream).time_base;
+            let ticks = pos.as_secs_f64() * f64::from(tb.den) / f64::from(tb.num);
+            let target = self
+                .start
+                .checked_add(ticks as i64)
+                .context("seek target overflow")?;
+            check(
+                av_seek_frame(
+                    self.format,
+                    self.stream,
+                    target,
+                    AVSEEK_FLAG_BACKWARD as i32,
+                ),
+                "seeking video",
+            )?;
+            avcodec_flush_buffers(self.codec);
+        }
+        self.timeline = Timeline {
+            base: pos,
+            next: pos,
+            ..Default::default()
+        };
+        Ok(())
+    }
+
     pub fn next_frame(&mut self) -> Result<Frame> {
         self.first.take().map_or_else(|| self.decode(), Ok)
     }

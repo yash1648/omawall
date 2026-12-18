@@ -38,6 +38,9 @@ pub struct Config {
     pub pause_on_fullscreen: bool,
     pub pause_on_battery: bool,
     pub battery_fps: Option<u32>,
+    /// Seconds of continuous pause before releasing decoder/GPU resources.
+    /// `0` disables idle release (resources are retained for instant resume).
+    pub idle_release_secs: u64,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -52,6 +55,7 @@ impl Default for Config {
             pause_on_fullscreen: true,
             pause_on_battery: false,
             battery_fps: None,
+            idle_release_secs: 30,
         }
     }
 }
@@ -117,6 +121,10 @@ impl Config {
         ensure!(
             matches!(self.scaling.as_str(), "fill" | "fit" | "stretch" | "center"),
             "invalid scaling"
+        );
+        ensure!(
+            self.idle_release_secs <= 86_400,
+            "idle_release_secs must be at most 86400"
         );
         ensure!(
             self.monitors.len() <= 32
@@ -190,7 +198,9 @@ mod tests {
     }
     #[test]
     fn invalid_settings() {
+        assert_eq!(Config::default().idle_release_secs, 30);
         for text in [
+            "idle_release_secs=86401",
             "speed=nan",
             "max_fps=0",
             "scaling='bad'",

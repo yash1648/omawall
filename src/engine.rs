@@ -27,6 +27,8 @@ struct Screen {
     total_us: u128,
     error: Option<String>,
     paused: bool,
+    paused_since: Option<Instant>,
+    released: bool,
 }
 impl Drop for Screen {
     fn drop(&mut self) {
@@ -44,6 +46,8 @@ impl Screen {
             total_us: 0,
             error: None,
             paused: false,
+            paused_since: None,
+            released: false,
         })
     }
     fn reset(&mut self) {
@@ -52,6 +56,8 @@ impl Screen {
         self.error = None;
         self.count = 0;
         self.total_us = 0;
+        self.paused_since = None;
+        self.released = false;
     }
 }
 struct Session {
@@ -133,12 +139,38 @@ impl Session {
                 || self.policy.suspended()
                 || (c.pause_on_fullscreen && self.policy.covered(&o.name))
                 || (battery && c.pause_on_battery);
-            let before = self.screens.get_mut(&id);
-            if let Some(screen) = before {
+            let now = Instant::now();
+            let mut release_deadline: Option<Instant> = None;
+            if let Some(screen) = self.screens.get_mut(&id) {
                 screen.paused = paused;
-                if let Some(media) = &mut screen.media {
-                    media.pause(Instant::now(), paused)
+                if paused {
+                    screen.paused_since.get_or_insert(now);
+                } else {
+                    screen.paused_since = None;
                 }
+                if let Some(media) = &mut screen.media {
+                    media.pause(now, paused);
+                    let idle = Duration::from_secs(c.idle_release_secs);
+                    if paused && c.idle_release_secs > 0 && !media.released {
+                        release_deadline = screen.paused_since.and_then(|t| t.checked_add(idle));
+                        if screen
+                            .paused_since
+                            .is_some_and(|t| now.duration_since(t) >= idle)
+                            && screen.window.bind().is_ok()
+                        {
+                            screen.renderer.release();
+                            media.unload();
+                            screen.released = true;
+                            // SAFETY: glibc releases free pages, never live buffers.
+                            unsafe {
+                                libc::malloc_trim(0);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(t) = release_deadline {
+                next = Some(next.map_or(t, |prev| prev.min(t)));
             }
             if paused || !o.ready {
                 continue;
@@ -211,6 +243,16 @@ impl Session {
         let Some(media) = &mut screen.media else {
             bail!("missing source")
         };
+        if media.released {
+            screen.window.bind()?;
+            let node = if c.hardware_acceleration {
+                self.node.as_deref()
+            } else {
+                None
+            };
+            media.reload(path, node)?;
+            screen.released = false;
+        }
         let due = media.deadline(c.speed)?;
         let advance = due.is_some_and(|t| t <= Instant::now());
         let resize = screen.dimensions != (w, h);
@@ -275,7 +317,7 @@ impl Session {
             {
                 let _ = write!(
                     result,
-                    "{} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} {}",
+                    "{} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} {}",
                     m.backend,
                     m.size.0,
                     m.size.1,
@@ -284,6 +326,7 @@ impl Session {
                     m.skipped,
                     t.total_us / u128::from(t.count.max(1)),
                     t.paused,
+                    t.released,
                     t.error.as_deref().unwrap_or("")
                 );
                 if let Some(t) = &o.timings {

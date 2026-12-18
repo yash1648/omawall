@@ -5,6 +5,9 @@ speed = 1.0
 hardware_acceleration = true
 pause_on_fullscreen = true
 pause_on_battery = false
+# Release decoder + GPU textures after this many continuously paused seconds
+# (0 = never; resume reopens the source at the retained position).
+# idle_release_secs = 30
 # wallpaper = "~/Pictures/Wallpapers/movie.mp4"
 
 # Limits only apply in balanced, ultra-saver and custom profiles.

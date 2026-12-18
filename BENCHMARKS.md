@@ -91,6 +91,21 @@ Separate run, six consecutive 30 s intervals of looping 1080p30 VA-API:
 
 Smaller, not faster — difference is noise. Kept the default release profile (unwinding kept for cleanup) rather than chasing bytes.
 
+## 💤 OPT-001 — idle release measurement (2026-12-18)
+
+Timed idle release (`idle_release_secs`, set to 2 for this test): after 2 s of continuous pause the engine drops the decoder, pending/displayed frames and all GPU textures, then trims the heap. Resume reopens the source and seeks back to the retained PTS position. Same private-Sway/AMD setup, 1080p30 VA-API loop, release build with all features:
+
+| State | CPU % | RSS KiB | PSS KiB | heap RSS KiB | VRAM KiB |
+|---|---:|---:|---:|---:|---:|
+| Playing | 3.33 | 113,696 | 47,424 | 20,516 | 33,724 |
+| Paused, released (steady) | **0.00** | 104,328 | 38,003 | **11,020** | 26,032 |
+| Resumed (seek) | 3.67 | 115,084 | 48,659 | 21,712 | 45,184 |
+
+- **Heap RSS halved** while released (20.5 → 11.0 MiB); PSS fell 47.4 → 38.0 MiB (old retained-pause baseline: 44.2 MiB). CPU and context switches are exactly zero in the released window.
+- **Resume latency ≈103 ms** including CLI round-trip and 20 ms polling — reopen + seek + first frame. Playback continued at the retained position with ~33 ms presentation intervals, **zero skips/discards**.
+- ⚠️ **Target (10–20 MiB extended-paused PSS) still not met.** What remains is dominated by shared Mesa/FFmpeg mappings counted in PSS, the still-attached EGL window buffers, and driver-retained allocations — note VRAM fdinfo barely moved despite texture deletion. Private allocations *did* halve; the floor is platform retention, not decoder state.
+- Covered by the `idle_release_and_resume` integration test (private Sway) plus this manual VA-API run. GIF fast-forward and video seek paths both exercised.
+
 ## ⚠️ Not yet proven
 
 - Live Omarchy handoff/restore, real fullscreen coverage, physical suspend/resume, battery transitions
