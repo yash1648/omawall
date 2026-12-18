@@ -1,0 +1,49 @@
+<div align="center">
+
+# 📜 Changelog
+
+All notable changes to Omawall. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
+
+</div>
+
+---
+
+## [Unreleased]
+
+### Planned
+
+- **OPT-001:** reduce memory retained during paused playback / extended inactivity (see [PROGRESS.md](PROGRESS.md#-next-task--opt-001))
+- Live Omarchy handoff validation, physical suspend and battery-transition testing (P0 backlog)
+
+## [0.1.0] — 2026-12-18
+
+First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprland, measured on AMD Renoir in an isolated Wayland session. **Not a production certification** — see [known limitations](README.md#-status--known-limitations).
+
+### Added
+
+- **Wayland surfaces** — background layer-shell per output: empty input region, no keyboard focus, no toplevel; fractional scaling, rotation, hotplug, DPMS handling, `wp_presentation` feedback
+- **Video** — MP4/WebM/MKV (H.264, HEVC, VP9, AV1) in-process via FFmpeg libraries; seamless looping; fill/fit/stretch/center scaling; configurable speed
+- **Hardware decoding** — AMD VA-API → DRM PRIME → EGLImage → GLES with zero CPU RGBA staging; software YUV fallback; integrated-GPU preference on hybrid systems
+- **Stills & animation** — PNG/JPEG/WebP drawn once at 0% CPU; GIF/animated WebP streamed without pre-decoding
+- **Procedural wallpapers** *(optional `procedural` feature)* — gradient, particles, waves, noise, plus bounded `.owshader` parameter files
+- **Quality-first playback** — default profile preserves source resolution, frame rate and PTS at any refresh rate; no silent caps, skips, interpolation or re-encoding
+- **Resource policy** — event-driven suspension on fullscreen coverage (Hyprland socket2), display power-off, logind suspend, and battery state; clock rebasing on resume
+- **Control plane** — `omawall` CLI (start/stop/set/pause/profiles/benchmark/doctor/handoff/restore…), single-instance daemon over a private Unix socket, validated TOML config with per-monitor overrides
+- **Omarchy integration** — detects competing background owners (`blocked_by`), explicit consent-gated handoff via the shell's `setSuspended` API, theme following, Omarchy picker support
+- **Diagnostics** — `omawall benchmark` samples CPU/RSS/PSS/context switches and DRM GPU engine/VRAM counters; reproducible private-compositor harness (`benches/wayland.sh`)
+- **Packaging** — Arch `PKGBUILD`, reversible checkout-link installer, disabled-by-default systemd user unit, theme hook and Hyprland examples
+
+### Verified at release
+
+- H.264 VA-API playback at 1080p30/60/120 and 4K30; HEVC/VP9 hardware, AV1 software; pixel-exact static PNG
+- 19 unit tests (21 with all features) + 2 private-Sway integration tests; Clippy `-D warnings` clean
+- Measured baselines in [BENCHMARKS.md](BENCHMARKS.md) — including missed CPU/RSS targets, recorded honestly
+
+### Known limitations
+
+- SDR only (PQ/HLG refused); no HDR pipeline, no NVDEC
+- No shared decoding across monitors; no deep-idle resource release
+- Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
+
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/yash1648/omawall/releases/tag/v0.1.0
