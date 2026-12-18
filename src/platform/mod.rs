@@ -44,6 +44,10 @@ pub mod windows {
 }
 
 #[cfg(target_os = "macos")]
-pub mod macos {
-    compile_error!("macOS platform backend not yet merged");
-}
+pub mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::{
+    Display, GlContext, GlWindow, IS_GLES, Policy, Signals, autostart, autostart_cmd,
+    doctor_display, ensure_gpu_env, extra_candidate_dirs, handoff, proc_address, reclaim_memory,
+    theme_background_path, wait_pid_gone,
+};
