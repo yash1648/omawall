@@ -24,4 +24,6 @@ package() {
     install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/omawall/LICENSE"
     install -Dm644 "$startdir/omawall.service" "$pkgdir/usr/lib/systemd/user/omawall.service"
     install -Dm644 -t "$pkgdir/usr/share/omawall/examples" "$startdir"/{theme-set,hyprland.conf,hyprland.lua}
+    install -Dm644 "$startdir/omawall.desktop" "$pkgdir/usr/share/applications/omawall.desktop"
+    install -Dm644 "$startdir/icons/omawall.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/omawall.svg"
 }

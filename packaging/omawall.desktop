@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=Omawall
+Comment=Live wallpaper engine for Omarchy/Hyprland
+Exec=omawall start
+Icon=omawall
+Terminal=false
+Categories=Graphics;
+StartupWMClass=omawall
+
+Actions=Pause;Resume;Stop;
+
+[Desktop Action Pause]
+Name=Pause wallpaper
+Exec=omawall pause
+Icon=omawall
+
+[Desktop Action Resume]
+Name=Resume wallpaper
+Exec=omawall resume
+Icon=omawall
+
+[Desktop Action Stop]
+Name=Stop engine
+Exec=omawall stop
+Icon=omawall
