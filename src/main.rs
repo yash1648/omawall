@@ -320,7 +320,7 @@ fn main() -> Result<()> {
     let mut args: Vec<_> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         None | Some("help" | "-h" | "--help") => println!(
-            "omawall setup [--wallpaper PATH] [--monitor NAME] [--save-default] [--autostart] [--handoff] [--non-interactive]\n  run | start | stop | restart | status | list-monitors | doctor | version\n  set FILE [--monitor NAME] | picker | theme | pause | resume | toggle | reload\n  profile quality|balanced|performance|ultra-saver|custom | set-fps N\n  benchmark [SECONDS] | handoff | restore"
+            "omawall setup [--wallpaper PATH] [--monitor NAME] [--save-default] [--autostart] [--handoff] [--non-interactive]\n  run | start | stop | restart | status | list-monitors | doctor | version\n  set FILE [--monitor NAME] | picker | theme | pause | resume | toggle | reload\n  profile quality|balanced|performance|ultra-saver|adaptive|custom | set-fps N\n  benchmark [SECONDS] | handoff | restore"
         ),
         Some("version" | "--version") => println!("omawall {}", env!("CARGO_PKG_VERSION")),
         Some("doctor") => {

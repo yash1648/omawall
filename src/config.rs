@@ -15,6 +15,10 @@ pub enum Profile {
     Balanced,
     Performance,
     UltraSaver,
+    /// Opt-in: engine steps the presentation FPS cap down only under
+    /// sustained measured lateness (see engine::Adaptive). Quality and
+    /// Performance never adapt.
+    Adaptive,
     Custom,
 }
 
@@ -197,6 +201,11 @@ mod tests {
         let mut c: Config = toml::from_str("battery_fps=15\n[monitors.DP-1]\nmax_fps=30").unwrap();
         assert_eq!(c.cap("DP-1", true), None);
         c.profile = Profile::Balanced;
+        assert_eq!(c.cap("DP-1", true), Some(15));
+        assert_eq!(c.cap("DP-1", false), Some(30));
+        // Adaptive: configured caps act as ceilings (battery applies);
+        // the adaptive level cap is applied on top by the engine.
+        c.profile = Profile::Adaptive;
         assert_eq!(c.cap("DP-1", true), Some(15));
         assert_eq!(c.cap("DP-1", false), Some(30));
     }

@@ -454,6 +454,35 @@ fn hdr_sources_tonemapped_on_sdr_output() {
             });
         }
     }
+    // Adaptive profile: accepted, plays at full rate initially, and the
+    // effective cap is reported. (Step-down itself is unit-tested; forcing
+    // sustained lateness reliably in this harness is not practical.)
+    {
+        let file = fs::File::create(s.root.join("anim.gif")).unwrap();
+        let mut encoder = image::codecs::gif::GifEncoder::new(file);
+        for c in [80, 160] {
+            let img = image::RgbaImage::from_pixel(20, 20, image::Rgba([c, c, c, 255]));
+            encoder
+                .encode_frame(image::Frame::from_parts(
+                    img,
+                    0,
+                    0,
+                    image::Delay::from_numer_denom_ms(50, 1),
+                ))
+                .unwrap();
+        }
+    }
+    s.ok(&["set", "anim.gif"]);
+    s.ok(&["profile", "adaptive"]);
+    wait("adaptive playing at full", || {
+        s.ok(&["status"]).lines().any(|line| {
+            line.starts_with(FIRST)
+                && line.contains("adaptive_fps=full")
+                && !line.contains("error=")
+        })
+    });
+    let before = frames();
+    wait("adaptive frames advance", || frames() > before);
     // SDR sources still report the plain SDR path.
     RgbImage::from_pixel(32, 32, Rgb([255, 0, 0]))
         .save(s.root.join("red.png"))

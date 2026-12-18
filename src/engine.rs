@@ -28,6 +28,62 @@ enum GroupKey {
 struct Group {
     player: Playback,
     presented: HashMap<u32, u64>,
+    adaptive: Adaptive,
+}
+
+/// Opt-in Adaptive profile state machine, per shared-source group. Steps the
+/// presentation FPS cap down only under sustained measured lateness
+/// (>=10% of a 60-frame window started >8 ms past its PTS deadline) and back
+/// up only after three consecutive clean windows, so the level cannot flap.
+/// Scope: presentation-rate adaptation only — skipped frames are still
+/// decoded, so decode CPU does not drop; render/submit load does.
+#[derive(Default)]
+struct Adaptive {
+    level: usize,
+    presents: u64,
+    late: u64,
+    clean: u32,
+    seen_late: u64,
+}
+const ADAPTIVE_CAPS: [Option<u32>; 4] = [None, Some(60), Some(30), Some(15)];
+impl Adaptive {
+    fn cap(&self) -> Option<u32> {
+        ADAPTIVE_CAPS[self.level]
+    }
+    fn label(&self) -> String {
+        self.cap().map_or_else(|| "full".into(), |v| v.to_string())
+    }
+    /// Feed the player's cumulative late counter after an advancing present.
+    fn observe_total(&mut self, total_late: u64) {
+        let was_late = total_late > self.seen_late;
+        self.seen_late = total_late;
+        self.presents += 1;
+        self.late += u64::from(was_late);
+        if self.presents >= 60 {
+            if self.late * 10 >= self.presents {
+                self.level = (self.level + 1).min(ADAPTIVE_CAPS.len() - 1);
+                self.clean = 0;
+            } else if self.late == 0 {
+                self.clean += 1;
+                if self.clean >= 3 && self.level > 0 {
+                    self.level -= 1;
+                    self.clean = 0;
+                }
+            } else {
+                self.clean = 0;
+            }
+            self.presents = 0;
+            self.late = 0;
+        }
+    }
+}
+fn min_cap(a: Option<u32>, b: Option<u32>) -> Option<u32> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (Some(x), None) => Some(x),
+        (None, Some(y)) => Some(y),
+        (None, None) => None,
+    }
 }
 
 struct Screen {
@@ -333,6 +389,7 @@ impl Session {
                 slot.insert(Group {
                     player: Playback::open(path, node_owned.as_deref())?,
                     presented: HashMap::new(),
+                    adaptive: Adaptive::default(),
                 });
             }
             screen.group = Some(key.clone());
@@ -405,7 +462,15 @@ impl Session {
             screen.presented_gen = media.generation();
         }
         if advance {
-            media.advance(cap, c.speed)?
+            if c.profile == Profile::Adaptive {
+                group.adaptive.observe_total(media.late);
+            }
+            let effective = if c.profile == Profile::Adaptive {
+                min_cap(cap, group.adaptive.cap())
+            } else {
+                cap
+            };
+            media.advance(effective, c.speed)?
         }
         // Release the retained CPU frame once every member presented this
         // generation; each renderer keeps its own GPU copy meanwhile.
@@ -458,9 +523,14 @@ impl Session {
                     .values()
                     .filter(|s| s.group.as_ref() == Some(key))
                     .count();
+                let adaptive_fps = if s.config.profile == Profile::Adaptive {
+                    g.adaptive.label()
+                } else {
+                    "off".to_string()
+                };
                 let _ = write!(
                     result,
-                    "{} hdr={} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} {}",
+                    "{} hdr={} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} adaptive_fps={} {}",
                     m.backend,
                     t.renderer.transfer,
                     m.size.0,
@@ -472,6 +542,7 @@ impl Session {
                     t.paused,
                     m.released,
                     shared,
+                    adaptive_fps,
                     t.error.as_deref().unwrap_or("")
                 );
                 if let Some(t) = &o.timings {
@@ -486,6 +557,11 @@ impl Session {
             }
         }
         result
+    }
+    fn reset_adaptive(&mut self) {
+        for g in self.groups.values_mut() {
+            g.adaptive = Adaptive::default();
+        }
     }
     fn command(&mut self, s: &mut Settings, args: Vec<String>) -> Result<String> {
         let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -522,6 +598,7 @@ impl Session {
                     "ultra-saver" => Profile::UltraSaver,
                     "quality" => Profile::Quality,
                     "performance" => Profile::Performance,
+                    "adaptive" => Profile::Adaptive,
                     "custom" => Profile::Custom,
                     _ => bail!("invalid profile"),
                 }
@@ -571,6 +648,9 @@ impl Session {
                         screen.reset()
                     }
                 }
+            }
+            if c.profile == Profile::Adaptive {
+                self.reset_adaptive();
             }
             s.config = c;
         }
@@ -687,4 +767,70 @@ pub fn run() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn feed(a: &mut Adaptive, presents: u64, late_every: u64) {
+        // Observe `presents` advancing presents, marking every
+        // `late_every`-th (0 = never) as late via the cumulative counter.
+        let mut total = a.seen_late;
+        for i in 1..=presents {
+            if late_every > 0 && i % late_every == 0 {
+                total += 1;
+            }
+            a.observe_total(total);
+        }
+    }
+
+    #[test]
+    fn adaptive_steps_down_only_under_sustained_lateness() {
+        let mut a = Adaptive::default();
+        assert_eq!(a.cap(), None);
+        assert_eq!(a.label(), "full");
+        // Clean windows never step down.
+        feed(&mut a, 180, 0);
+        assert_eq!(a.level, 0);
+        // 10% late in a window steps down one level per bad window.
+        feed(&mut a, 60, 10);
+        assert_eq!(a.cap(), Some(60));
+        feed(&mut a, 60, 10);
+        assert_eq!(a.cap(), Some(30));
+        feed(&mut a, 60, 10);
+        assert_eq!(a.cap(), Some(15));
+        // Floor: further bad windows stay at the lowest cap.
+        feed(&mut a, 120, 1);
+        assert_eq!(a.cap(), Some(15));
+    }
+
+    #[test]
+    fn adaptive_steps_up_only_after_three_clean_windows() {
+        let mut a = Adaptive::default();
+        feed(&mut a, 60, 10);
+        feed(&mut a, 60, 10);
+        assert_eq!(a.level, 2);
+        // One clean window is not enough (hysteresis).
+        feed(&mut a, 60, 0);
+        assert_eq!(a.level, 2);
+        feed(&mut a, 120, 0);
+        assert_eq!(a.level, 1);
+        // A merely-ok (non-zero but <10%) window resets the clean streak.
+        feed(&mut a, 60, 20);
+        feed(&mut a, 120, 0);
+        assert_eq!(a.level, 1);
+        feed(&mut a, 60, 0);
+        assert_eq!(a.level, 0);
+        assert_eq!(a.label(), "full");
+    }
+
+    #[test]
+    fn adaptive_min_cap_combines_ceilings() {
+        assert_eq!(min_cap(None, None), None);
+        assert_eq!(min_cap(Some(30), None), Some(30));
+        assert_eq!(min_cap(None, Some(15)), Some(15));
+        assert_eq!(min_cap(Some(30), Some(60)), Some(30));
+        assert_eq!(min_cap(Some(15), Some(60)), Some(15));
+    }
 }
