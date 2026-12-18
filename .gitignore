@@ -1,0 +1,33 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Machine-local Cargo environment (relative libclang paths differ per checkout)
+/.cargo/config.toml
+
+# Local scratch: test media, harnesses, extracted tools, private run dirs
+/.tmp/
+/.ow-*/
+
+# Locally built Arch packages (rebuilt from packaging/PKGBUILD)
+/*.pkg.tar.*
+/packaging/*.pkg.tar.*
+/packaging/src/
+/packaging/pkg/
+
+# Editor and OS noise
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Local environment / secrets
+.env
+.env.*
+!.env.example
+
+# Crash dumps
+core
+core.*

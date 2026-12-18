@@ -1,0 +1,9 @@
+# <type>(<scope>): <subject>
+#
+# Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
+# Scope: wayland, media, render, engine, ipc, config, policy, packaging, docs
+# Subject: imperative mood, no period, max 50 characters
+#
+# Body: explain why, not what. Wrap at 72 characters.
+#
+# Footer: Breaking changes, issue refs. No co-author trailers -- single author.
