@@ -1,11 +1,14 @@
 //! Background thumbnail generator + disk cache for images and videos.
 
-use crate::{av::*, config, decoder::Decoder};
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+use crate::config;
+use crate::{av::*, decoder::Decoder};
 use anyhow::Result;
+#[cfg(target_os = "linux")]
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::{
     fs,
     hash::{Hash, Hasher},
-    os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
@@ -19,36 +22,40 @@ const CACHE_MAGIC: &[u8; 8] = b"OMATHB01";
 pub struct ThumbLoader {
     tx: mpsc::Sender<PathBuf>,
     rx: mpsc::Receiver<(PathBuf, Option<Vec<u32>>)>,
+    #[cfg(target_os = "linux")]
     wake_read: OwnedFd,
     _worker: thread::JoinHandle<()>,
 }
 
 impl ThumbLoader {
     pub fn spawn() -> Result<Self> {
-        let mut fds = [0i32; 2];
-        // SAFETY: valid 2-element array for pipe2.
-        anyhow::ensure!(
-            unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) } == 0,
-            "pipe2 failed"
-        );
-        // SAFETY: pipe2 returned two valid owned fds.
-        let wake_read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
-        let wake_write = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+        #[cfg(target_os = "linux")]
+        let (wake_read, wake_write) = {
+            let mut fds = [0i32; 2];
+            // SAFETY: valid 2-element array for pipe2.
+            anyhow::ensure!(
+                unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_NONBLOCK | libc::O_CLOEXEC) } == 0,
+                "pipe2 failed"
+            );
+            // SAFETY: pipe2 returned two valid owned fds.
+            unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
+        };
 
         let (req_tx, req_rx) = mpsc::channel::<PathBuf>();
         let (res_tx, res_rx) = mpsc::channel::<(PathBuf, Option<Vec<u32>>)>();
-        let cache_dir = config::xdg("XDG_CACHE_HOME", ".cache")
-            .ok()
-            .map(|d| d.join("omawall/thumbs"));
+        let cache_dir = thumb_cache_dir();
 
         let worker = thread::spawn(move || {
             while let Ok(path) = req_rx.recv() {
                 let pixels = load_or_generate(&path, cache_dir.as_deref());
                 if res_tx.send((path, pixels)).is_ok() {
-                    let b = [1u8; 1];
-                    // SAFETY: wake_write is a valid nonblocking pipe fd.
-                    unsafe {
-                        libc::write(wake_write.as_raw_fd(), b.as_ptr().cast(), 1);
+                    #[cfg(target_os = "linux")]
+                    {
+                        let b = [1u8; 1];
+                        // SAFETY: wake_write is a valid nonblocking pipe fd.
+                        unsafe {
+                            libc::write(wake_write.as_raw_fd(), b.as_ptr().cast(), 1);
+                        }
                     }
                 }
             }
@@ -57,11 +64,13 @@ impl ThumbLoader {
         Ok(Self {
             tx: req_tx,
             rx: res_rx,
+            #[cfg(target_os = "linux")]
             wake_read,
             _worker: worker,
         })
     }
 
+    #[cfg(target_os = "linux")]
     pub fn wake_fd(&self) -> RawFd {
         self.wake_read.as_raw_fd()
     }
@@ -71,21 +80,43 @@ impl ThumbLoader {
     }
 
     pub fn drain(&self) -> Vec<(PathBuf, Option<Vec<u32>>)> {
-        let mut buf = [0u8; 64];
-        // SAFETY: wake_read is a valid nonblocking pipe fd.
-        while unsafe {
-            libc::read(
-                self.wake_read.as_raw_fd(),
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-            )
-        } > 0
-        {}
+        #[cfg(target_os = "linux")]
+        {
+            let mut buf = [0u8; 64];
+            // SAFETY: wake_read is a valid nonblocking pipe fd.
+            while unsafe {
+                libc::read(
+                    self.wake_read.as_raw_fd(),
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                )
+            } > 0
+            {}
+        }
         let mut out = Vec::new();
         while let Ok(item) = self.rx.try_recv() {
             out.push(item);
         }
         out
+    }
+}
+
+fn thumb_cache_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|d| PathBuf::from(d).join("omawall").join("thumbs"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME").map(|d| PathBuf::from(d).join("Library/Caches/omawall/thumbs"))
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        config::xdg("XDG_CACHE_HOME", ".cache")
+            .ok()
+            .map(|d| d.join("omawall/thumbs"))
     }
 }
 

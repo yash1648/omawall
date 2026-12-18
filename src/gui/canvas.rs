@@ -1,12 +1,15 @@
 //! CPU ARGB8888 canvas and double-buffered Wayland SHM pool.
 
 use super::font::{GLYPH_W, glyph};
+#[cfg(target_os = "linux")]
 use anyhow::{Context, Result, ensure};
+#[cfg(target_os = "linux")]
 use std::{
     ffi::CString,
     os::fd::{AsFd, FromRawFd, OwnedFd},
     ptr::NonNull,
 };
+#[cfg(target_os = "linux")]
 use wayland_client::{
     QueueHandle,
     protocol::{wl_buffer::WlBuffer, wl_shm, wl_shm_pool::WlShmPool},
@@ -339,12 +342,14 @@ impl Canvas {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub struct ShmSlot {
     pub buffer: WlBuffer,
     pub busy: bool,
     offset: usize,
 }
 
+#[cfg(target_os = "linux")]
 pub struct ShmBuffers {
     _fd: OwnedFd,
     ptr: NonNull<u8>,
@@ -355,6 +360,7 @@ pub struct ShmBuffers {
     pub height: i32,
 }
 
+#[cfg(target_os = "linux")]
 impl ShmBuffers {
     pub fn create<D>(
         shm: &wl_shm::WlShm,
@@ -449,6 +455,7 @@ impl ShmBuffers {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for ShmBuffers {
     fn drop(&mut self) {
         for slot in &self.slots {

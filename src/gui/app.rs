@@ -321,6 +321,7 @@ impl App {
         self.last_poll.elapsed()
     }
 
+    #[cfg(target_os = "linux")]
     pub fn loader(&self) -> &ThumbLoader {
         &self.loader
     }
