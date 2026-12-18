@@ -343,3 +343,50 @@ fn idle_release_and_resume() {
     });
     s.ok(&["stop"]);
 }
+
+#[test]
+#[ignore = "requires Sway, swaymsg and Mesa software EGL"]
+fn setup_command_sets_wallpaper_and_default() {
+    let s = Session::new();
+    let img = s.root.join("setup-red.png");
+    RgbImage::from_pixel(32, 32, Rgb([255, 0, 0]))
+        .save(&img)
+        .unwrap();
+    let out = s
+        .command(BIN)
+        .args([
+            "setup",
+            "--non-interactive",
+            "--wallpaper",
+            img.to_str().unwrap(),
+            "--save-default",
+        ])
+        .output()
+        .unwrap();
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "setup failed: {text}");
+    assert!(
+        text.contains("Selected:"),
+        "setup output missing selection: {text}"
+    );
+    assert!(
+        text.contains("Default saved to"),
+        "setup did not save default: {text}"
+    );
+    let config = fs::read_to_string(s.root.join(".config/omawall/config.toml")).unwrap();
+    assert!(
+        config.contains(&format!("wallpaper = \"{}\"", img.display())),
+        "config missing default wallpaper: {config}"
+    );
+    wait("setup wallpaper presenting", || {
+        let st = s.ok(&["status"]);
+        st.lines().any(|l| {
+            l.starts_with(FIRST)
+                && l.contains("frames=")
+                && !l.contains("frames=0 ")
+                && !l.contains("error=")
+        })
+    });
+    s.ok(&["stop"]);
+}
