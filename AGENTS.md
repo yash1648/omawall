@@ -1,7 +1,7 @@
 # Omawall contributor instructions
 
 Omawall is a native Rust live wallpaper engine for Omarchy Linux and Hyprland.
-Continue the existing implementation. The `v0.1.0` baseline is a working
+Continue the existing implementation. The `v0.2.6` baseline is a tested
 pre-release, not a claim that every hardware path is production-ready.
 
 ## Start here
@@ -76,13 +76,15 @@ new services, frameworks, runtimes or dependencies.
 
 | Change | Start with |
 | --- | --- |
-| CLI, picker, process startup, GPU environment | `src/main.rs` |
+| CLI, `setup`, `autostart`, picker, process startup, GPU environment | `src/main.rs` |
+| Native Wayland `xdg-shell` + `wl_shm` GUI (`omawall gui`) | `src/gui/` |
 | TOML defaults, profiles, paths and monitor overrides | `src/config.rs`, `examples/config.toml` |
 | Unix socket, permissions and instance lock | `src/ipc.rs` |
 | Event loop, per-output state, shell handoff and recovery | `src/engine.rs` |
-| Layer-shell, scaling, frame callbacks, DPMS and presentation feedback | `src/display.rs` |
-| Fullscreen IPC, battery events and logind | `src/policy.rs` |
+| Layer-shell, scaling, frame callbacks, DPMS, color-management and presentation feedback | `src/display.rs` |
+| Fullscreen/layer IPC, battery events and logind | `src/policy.rs` |
 | FFmpeg bindings, codec selection, mapping and loop timestamps | `build.rs`, `src/decoder.rs` |
+| Opt-in PulseAudio/PipeWire audio playback | `src/audio.rs` |
 | Stills, animation streaming, scheduling and pause/resume | `src/images.rs`, `src/playback.rs` |
 | EGL lifetime, plane import, color conversion and scaling | `src/egl.rs`, `src/render.rs`, `shaders/` |
 | Optional GPU effects | `src/procedural.rs`, Cargo feature `procedural` |
@@ -144,19 +146,15 @@ engine counters, frame submissions, presentation discards and late starts.
 Device watts are not application watts; heap RSS is not a leak detector.
 Preserve raw evidence and never substitute targets for measurements.
 
-If no narrower task is assigned, prioritize these gaps from the original release:
+If no narrower task is assigned, prioritize these gaps:
 
-1. Profile 1080p30 VA-API CPU and memory. The recorded five-second sample was
-   3.20% CPU and 113,516 KiB RSS, above the <2% and <50 MiB targets. Check
-   allocations and driver mappings before changing the pipeline.
-2. Test longer playback, repeated source switches and disconnect/reconnect.
-   Track FDs, memory trends and pacing. Design deep idle release without losing
-   playback position or retaining stale GPU resources.
-3. Evaluate shared decoding for identical sources. Prove a paused, disconnected
-   or slower output cannot stall another output or grow an unbounded queue.
-4. With permission, validate the live shell handoff and restoration, suspend,
-   battery and discrete-GPU sleep. Treat HDR and NVDEC as separate unimplemented
-   paths requiring suitable hardware and reference comparisons.
+1. Profile 1080p30 VA-API CPU and memory against `<2%` CPU and `<50 MiB` RSS
+   targets. Check allocations and driver mappings before changing the pipeline.
+2. Validate longer playback, repeated source switches, and disconnect/reconnect
+   soaks: track FDs, memory trends, pacing, and `idle_release_secs` resume.
+3. With permission, validate live shell handoff/restoration, autostart on
+   reboot, suspend, battery, and discrete-GPU sleep, as well as HDR passthrough
+   and opt-in NVDEC on suitable hardware.
 
 ## Handoff and Git
 

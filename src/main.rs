@@ -8,6 +8,7 @@ mod decoder;
 mod display;
 mod egl;
 mod engine;
+mod gui;
 mod images;
 mod ipc;
 mod metrics;
@@ -36,9 +37,46 @@ fn is_media(path: &Path) -> bool {
     )
 }
 
-/// Wallpaper files worth offering in setup: the current Omarchy theme
-/// backgrounds first, then the usual Pictures locations. Deduped, capped.
-fn candidates() -> Result<Vec<PathBuf>> {
+fn collect_media(
+    dir: &Path,
+    depth: u8,
+    seen: &mut std::collections::HashSet<PathBuf>,
+    out: &mut Vec<PathBuf>,
+) {
+    if depth == 0 || out.len() >= 256 {
+        return;
+    }
+    let Ok(entries) = dir.read_dir() else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            !p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with('.'))
+        })
+        .collect();
+    paths.sort();
+    for p in paths {
+        if out.len() >= 256 {
+            return;
+        }
+        if p.is_dir() {
+            collect_media(&p, depth - 1, seen, out);
+        } else if p.is_file() && is_media(&p) {
+            let key = p.canonicalize().unwrap_or(p.clone());
+            if seen.insert(key) {
+                out.push(p);
+            }
+        }
+    }
+}
+
+/// Wallpaper files worth offering in setup/GUI: the current Omarchy theme
+/// backgrounds first, then the usual Pictures locations (up to 4 levels deep).
+pub(crate) fn candidates() -> Result<Vec<PathBuf>> {
     let mut dirs = vec![
         config::xdg("XDG_STATE_HOME", ".local/state")?.join("omarchy/current/theme/backgrounds"),
     ];
@@ -50,23 +88,9 @@ fn candidates() -> Result<Vec<PathBuf>> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for dir in dirs {
-        let Ok(entries) = dir.read_dir() else {
-            continue;
-        };
-        let mut found: Vec<PathBuf> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_file() && is_media(p))
-            .collect();
-        found.sort();
-        for p in found {
-            let key = p.canonicalize().unwrap_or(p.clone());
-            if seen.insert(key) {
-                out.push(p);
-                if out.len() >= 256 {
-                    return Ok(out);
-                }
-            }
+        collect_media(&dir, 4, &mut seen, &mut out);
+        if out.len() >= 256 {
+            break;
         }
     }
     Ok(out)
@@ -98,7 +122,7 @@ fn set_default_in_text(text: &str, path: &str) -> String {
     config::set_key_in_text(text, "wallpaper", format!("wallpaper = \"{escaped}\""))
 }
 
-fn save_default_wallpaper(path: &str) -> Result<PathBuf> {
+pub(crate) fn save_default_wallpaper(path: &str) -> Result<PathBuf> {
     let loc = config::location()?;
     config::update_config_file_at(&loc, |text| set_default_in_text(text, path))?;
     Ok(loc)
@@ -189,7 +213,7 @@ fn enable_autostart() -> Result<String> {
     })
 }
 
-fn autostart_status() -> String {
+pub(crate) fn autostart_status() -> String {
     let path = user_unit_path().ok();
     let user_unit = path.as_ref().is_some_and(|p| p.exists());
     let installed = if user_unit {
@@ -229,7 +253,7 @@ fn wait_pid_gone(pid: u32, timeout: Duration) -> bool {
     }
 }
 
-fn autostart_cmd(args: &[String]) -> Result<String> {
+pub(crate) fn autostart_cmd(args: &[String]) -> Result<String> {
     match args
         .iter()
         .map(String::as_str)
@@ -403,7 +427,7 @@ fn picker() -> Result<String> {
         .context("invalid filename")?
         .into())
 }
-fn start() -> Result<()> {
+pub(crate) fn start() -> Result<()> {
     ensure!(ipc::call(&["pid".into()]).is_err(), "already running");
     let mut child = Command::new(env::current_exe()?)
         .arg("run")
@@ -422,11 +446,32 @@ fn start() -> Result<()> {
     }
     anyhow::bail!("startup not confirmed")
 }
+pub(crate) fn restart() -> Result<()> {
+    // Wait for the old process to FULLY exit, not just its socket:
+    // its teardown unsuspends the stock background, which must not
+    // land after the new daemon's startup handoff (restart race —
+    // new daemon believes handoff=true while stock paints over it).
+    let old_pid = ipc::call(&["pid".into()]).unwrap_or_default();
+    // Tolerate an already-stopped/unreachable daemon: restart must
+    // still come up cleanly instead of aborting on the stop call.
+    let _ = ipc::call(&["stop".into()]);
+    for _ in 0..100 {
+        if ipc::call(&["pid".into()]).is_err() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if let Ok(pid) = old_pid.trim().parse::<u32>() {
+        wait_pid_gone(pid, Duration::from_secs(10));
+    }
+    start()
+}
+
 fn main() -> Result<()> {
     let mut args: Vec<_> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         None | Some("help" | "-h" | "--help") => println!(
-            "omawall setup [--wallpaper PATH] [--monitor NAME] [--save-default] [--autostart] [--handoff] [--non-interactive]\n  run | start | stop | restart | status | list-monitors | doctor | version\n  autostart enable|disable|status\n  set FILE [--monitor NAME] | picker | theme | pause | resume | toggle | reload\n  profile quality|balanced|performance|ultra-saver|adaptive|custom | set-fps N\n  benchmark [SECONDS] | handoff | restore"
+            "omawall setup [--wallpaper PATH] [--monitor NAME] [--save-default] [--autostart] [--handoff] [--non-interactive]\n  gui | run | start | stop | restart | status | list-monitors | doctor | version\n  autostart enable|disable|status\n  set FILE [--monitor NAME] | picker | theme | pause | resume | toggle | reload\n  profile quality|balanced|performance|ultra-saver|adaptive|custom | set-fps N\n  benchmark [SECONDS] | handoff | restore"
         ),
         Some("version" | "--version") => println!("omawall {}", env!("CARGO_PKG_VERSION")),
         Some("doctor") => {
@@ -474,29 +519,11 @@ fn main() -> Result<()> {
             }
             engine::run()?
         }
+        Some("gui") => gui::run()?,
         Some("start") => start()?,
         Some("autostart") => println!("{}", autostart_cmd(&args[1..])?),
         Some("setup") => setup(&args[1..])?,
-        Some("restart") => {
-            // Wait for the old process to FULLY exit, not just its socket:
-            // its teardown unsuspends the stock background, which must not
-            // land after the new daemon's startup handoff (restart race —
-            // new daemon believes handoff=true while stock paints over it).
-            let old_pid = ipc::call(&["pid".into()]).unwrap_or_default();
-            // Tolerate an already-stopped/unreachable daemon: restart must
-            // still come up cleanly instead of aborting on the stop call.
-            let _ = ipc::call(&["stop".into()]);
-            for _ in 0..100 {
-                if ipc::call(&["pid".into()]).is_err() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            if let Ok(pid) = old_pid.trim().parse::<u32>() {
-                wait_pid_gone(pid, Duration::from_secs(10));
-            }
-            start()?
-        }
+        Some("restart") => restart()?,
         Some("benchmark") => {
             let seconds = args.get(1).map(|v| v.parse()).transpose()?.unwrap_or(10);
             ensure!((1..=86400).contains(&seconds), "invalid seconds");

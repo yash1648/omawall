@@ -2,7 +2,7 @@
 Type=Application
 Name=Omawall
 Comment=Live wallpaper engine for Omarchy/Hyprland
-Exec=omawall start
+Exec=omawall gui
 Icon=omawall
 Terminal=false
 Categories=Graphics;
