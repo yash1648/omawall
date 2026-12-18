@@ -763,20 +763,7 @@ fn should_auto_handoff(auto: bool, owner: Option<&str>, all_sourced: bool) -> bo
     auto && owner == Some("omarchy-background") && all_sourced
 }
 
-pub fn run() -> Result<()> {
-    let signals = signals()?;
-    let server = Server::bind()?;
-    let mut settings = Settings {
-        config: Config::load()?,
-        paused: false,
-        quit: false,
-        handoff: false,
-        handoff_live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-    };
-    let mut session = Session::connect()?;
-    // Remembered consent from a previous explicit `omawall handoff`: take
-    // the desktop over automatically (e.g. autostart at login) instead of
-    // staging invisibly behind the stock background.
+fn try_auto_handoff(session: &Session, settings: &mut Settings) {
     let all_sourced = !session.display.outputs.is_empty()
         && session
             .display
@@ -799,6 +786,23 @@ pub fn run() -> Result<()> {
             Err(e) => eprintln!("auto-handoff: {e}"),
         }
     }
+}
+
+pub fn run() -> Result<()> {
+    let signals = signals()?;
+    let server = Server::bind()?;
+    let mut settings = Settings {
+        config: Config::load()?,
+        paused: false,
+        quit: false,
+        handoff: false,
+        handoff_live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let mut session = Session::connect()?;
+    // Remembered consent from a previous explicit `omawall handoff`: take
+    // the desktop over automatically (e.g. autostart at login) instead of
+    // staging invisibly behind the stock background.
+    try_auto_handoff(&session, &mut settings);
     let mut fds = Vec::with_capacity(8);
     while !settings.quit {
         let deadline = match session.update(&mut settings) {
