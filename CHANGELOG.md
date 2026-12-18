@@ -13,11 +13,16 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
-## [0.2.3] — 2026-12-18
+## [0.2.4] — 2026-12-18
 
 ### Fixed
 
 - **`omawall restart` tolerates an already-stopped daemon** — the stop IPC failure no longer aborts the restart; it proceeds to start cleanly
+
+## [0.2.3] — 2026-12-18
+
+### Fixed
+
 - **Handoff restart race** — `omawall restart` now waits for the old process to fully exit (not just its socket) before starting the new one, and startup/manual handoff re-asserts `setSuspended true` once after 2 s (guarded by a live flag cleared on restore/exit). Previously the old daemon's teardown unsuspend could land after the new daemon's startup suspend, leaving stock painting over a daemon that believed `handoff=true`
 
 ## [0.2.2] — 2026-12-18
@@ -104,7 +109,8 @@ First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprlan
 - No shared decoding across monitors; no deep-idle resource release
 - Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
 
-[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/yash1648/omawall/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/yash1648/omawall/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/yash1648/omawall/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/yash1648/omawall/compare/v0.2.0...v0.2.1
