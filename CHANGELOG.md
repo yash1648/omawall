@@ -13,6 +13,10 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Fixed
+
+- **Handoff restart race** — `omawall restart` now waits for the old process to fully exit (not just its socket) before starting the new one, and startup/manual handoff re-asserts `setSuspended true` once after 2 s (guarded by a live flag cleared on restore/exit). Previously the old daemon's teardown unsuspend could land after the new daemon's startup suspend, leaving stock painting over a daemon that believed `handoff=true`
+
 ## [0.2.2] — 2026-12-18
 
 ### Added
