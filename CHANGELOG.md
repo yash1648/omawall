@@ -10,6 +10,8 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.1.1] — 2026-12-18
+
 ### Added
 
 - **Shared multi-monitor decoding:** identical wallpapers decode once and fan out to every output's renderer (measured CPU halved vs separate decoders; a DPMS-off/paused member never stalls its siblings)
@@ -53,5 +55,6 @@ First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprlan
 - No shared decoding across monitors; no deep-idle resource release
 - Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
 
-[Unreleased]: https://github.com/yash1648/omawall/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/yash1648/omawall/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/yash1648/omawall/releases/tag/v0.1.0
