@@ -17,6 +17,10 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 - **HDR source support** — PQ/HLG video no longer rejected. On outputs that advertise `wp_color_manager_v1` with a native PQ description (peak ≥400 cd/m²) and 10-bit buffers, HDR passes through with a BT.2020 PQ/HLG surface image description (`hdr_passthrough`, default on); everywhere else the shader tone-maps HDR to SDR (inverse PQ/HLG → BT.2020→709 → soft clip → sRGB). `status` reports `hdr=pq-passthrough|pq-tonemapped|hlg-passthrough|hlg-tonemapped|sdr`; `doctor` prints color-manager capability. Passthrough unverified on HDR hardware (no HDR panel on the dev host); tone-mapping verified in the private-Sway suite
 
+### Added
+
+- **Opt-in `adaptive` profile** — steps the presentation FPS cap down (full → 60 → 30 → 15) only under sustained measured lateness (≥10% of a 60-frame window >8 ms late), stepping back up after three clean windows; configured `max_fps`/battery caps act as ceilings. Default Quality profile is unchanged and never degrades. `status` reports `adaptive_fps=`. Presentation-rate only: skipped frames are still decoded
+
 ### Verified
 
 - **Maintainer-tested live conditions (user-reported, 2026-12-18):** physical suspend/resume, battery/AC transitions, lock screen, theme-switch during handoff, 8K playback and multi-hour stability/leak runs confirmed working properly on a live Omarchy session. Reclassified from "not yet proven" in the README, BENCHMARKS, ARCHITECTURE and PROGRESS docs; no raw dump archived for these runs — agent-measured evidence remains in BENCHMARKS.md. Suspended-NVIDIA behavior remains unverified

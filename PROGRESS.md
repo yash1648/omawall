@@ -326,6 +326,13 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Opt-in Adaptive profile (item 2 of remaining-limitations fixes)
+
+- New `adaptive` profile: per-group state machine steps the presentation FPS cap full → 60 → 30 → 15 when ≥10% of a 60-frame window starts >8 ms late; steps back up only after three consecutive clean windows (hysteresis, unit-tested). Configured monitor/global `max_fps` and battery caps remain ceilings (`min_cap`). Quality/Performance never adapt. `status` gains `adaptive_fps=full|60|30|15|off`; reset on profile switch/reload.
+- Honest scope: presentation-rate adaptation only — skipped frames are still decoded (pre-decode dropping would break P-frame reference chains), so decode CPU does not fall; render/submit load does. No render-scale step (would need an FBO upscale pass).
+- Verified: 3 new unit tests (26/28 total), private-Sway integration smoke (adaptive plays at full, `adaptive_fps=full` reported). Forcing sustained lateness reliably in the harness is impractical, so step-down is covered by unit tests of the state machine, not end-to-end.
+- Queued next: NVDEC (explicit opt-in) → opt-in audio. Decoder isolation stays documented tradeoff.
+
 ### 2026-12-18 — HDR pipeline: passthrough + SDR tone-mapping (item 1 of remaining-limitations fixes)
 
 - PQ/HLG sources no longer error. `wp_color_manager_v1` is negotiated at connect (supported tf/primaries/features/intents collected; parametric PQ/HLG BT.2020 descriptions created only for advertised values and attached only once `ready` — invalid requests are fatal protocol errors, so gating is strict). Per-output native description decides capability (PQ tf + peak ≥400 cd/m²). EGL prefers a 10-bit config with 8-bit fallback. Passthrough requires CM capability + 10-bit + `hdr_passthrough` config + ready description; otherwise the shader tone-maps (inverse PQ/HLG → linear BT.2020 → BT.709 → soft clip at 203 cd/m² → sRGB). `status` gains `hdr=`; `doctor` prints the CM summary; config gains `hdr_passthrough` (default true).

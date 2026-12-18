@@ -13,7 +13,8 @@ pause_on_battery = false
 # idle_release_secs = 30
 # wallpaper = "~/Pictures/Wallpapers/movie.mp4"
 
-# Limits only apply in balanced, ultra-saver and custom profiles.
+# Limits only apply in balanced, ultra-saver, adaptive (as ceilings) and custom profiles.
+# In adaptive mode the engine steps its own cap down (60/30/15) under sustained lateness.
 # max_fps = 30
 # battery_fps = 15
 
