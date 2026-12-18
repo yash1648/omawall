@@ -13,7 +13,7 @@ use std::{
 
 enum Reader {
     Image(Images),
-    Video(Decoder),
+    Video(Box<Decoder>),
     Still,
     #[cfg(feature = "procedural")]
     Shader(Box<crate::procedural::Procedural>, Duration),
@@ -98,12 +98,13 @@ pub struct Playback {
     /// and position is retained in the clock until reload().
     pub released: bool,
     pub backend: &'static str,
+    audio: bool,
     pub size: (u32, u32),
     pub late: u64,
     pub skipped: u64,
 }
 impl Playback {
-    pub fn open(spec: &str, node: Option<&Path>, nvdec: bool) -> Result<Self> {
+    pub fn open(spec: &str, node: Option<&Path>, nvdec: bool, audio: bool) -> Result<Self> {
         let path = Path::new(spec);
         let ext = path
             .extension()
@@ -115,7 +116,7 @@ impl Playback {
                 (Reader::Image(Images::open(path)?), "image")
             }
             "mp4" | "mkv" | "webm" | "m4v" => {
-                let decoder = Decoder::open(path, node, nvdec)?;
+                let decoder = Decoder::open(path, node, nvdec, audio)?;
                 let name = if decoder.nvdec() {
                     "nvdec"
                 } else if decoder.hardware() {
@@ -123,7 +124,7 @@ impl Playback {
                 } else {
                     "software"
                 };
-                (Reader::Video(decoder), name)
+                (Reader::Video(Box::new(decoder)), name)
             }
             #[cfg(feature = "procedural")]
             "owshader" | "" => (
@@ -144,13 +145,23 @@ impl Playback {
             clock: Clock::default(),
             released: false,
             backend,
+            audio,
             size: (0, 0),
             late: 0,
             skipped: 0,
         })
     }
     pub fn pause(&mut self, now: Instant, stop: bool) {
-        self.clock.pause(now, stop)
+        self.clock.pause(now, stop);
+        if let Reader::Video(d) = &mut self.reader {
+            d.audio_set_paused(stop);
+        }
+    }
+    pub fn audio_state(&self) -> &'static str {
+        match &self.reader {
+            Reader::Video(d) => d.audio_state(),
+            _ => "off",
+        }
     }
     /// Drop the decoder, pending and displayed frames. Playback position
     /// (clock.last_pts) is retained so reload() can resume in place.
@@ -193,9 +204,15 @@ impl Playback {
     /// Reopen the source after unload() and resume at the retained position:
     /// video seeks to the nearest keyframe at-or-before it, animations are
     /// fast-forwarded frame by frame (bounded), stills restart trivially.
-    pub fn reload(&mut self, spec: &str, node: Option<&Path>, nvdec: bool) -> Result<()> {
+    pub fn reload(
+        &mut self,
+        spec: &str,
+        node: Option<&Path>,
+        nvdec: bool,
+        audio: bool,
+    ) -> Result<()> {
         let pos = self.clock.last_pts.unwrap_or_default();
-        let mut fresh = Self::open(spec, node, nvdec)?;
+        let mut fresh = Self::open(spec, node, nvdec, audio)?;
         match &mut fresh.reader {
             Reader::Video(decoder) => {
                 fresh.pending = None;
@@ -277,6 +294,12 @@ impl Playback {
         #[cfg(feature = "procedural")]
         if let Reader::Shader(shader, _) = &self.reader {
             return shader.draw(w, h, self.clock.last_pts.unwrap_or_default().as_secs_f32());
+        }
+        // Publish the presented source-time position for audio sync.
+        if self.audio
+            && let (Some(pos), Reader::Video(d)) = (self.clock.last_pts, &mut self.reader)
+        {
+            d.audio_set_position(pos);
         }
         renderer.draw(w, h, &c.scaling)
     }

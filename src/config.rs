@@ -44,6 +44,10 @@ pub struct Config {
     /// software. Never probed or attempted in auto/AMD mode: creating a CUDA
     /// context is what may power on the discrete GPU.
     pub use_nvdec: bool,
+    /// Opt-in wallpaper audio (default off): decode the audio track and play
+    /// it through the system sound server (PulseAudio/PipeWire-pulse),
+    /// PTS-synced to the video. Failures never affect video playback.
+    pub audio: bool,
     /// Allow HDR passthrough on HDR-capable outputs; when false (or when the
     /// output/compositor cannot), HDR sources are tone-mapped to SDR.
     pub hdr_passthrough: bool,
@@ -65,6 +69,7 @@ impl Default for Config {
             scaling: "fill".into(),
             hardware_acceleration: true,
             use_nvdec: false,
+            audio: false,
             hdr_passthrough: true,
             pause_on_fullscreen: true,
             pause_on_battery: false,

@@ -2,6 +2,7 @@
 mod av {
     include!(concat!(env!("OUT_DIR"), "/av.rs"));
 }
+mod audio;
 mod config;
 mod decoder;
 mod display;

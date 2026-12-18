@@ -612,3 +612,103 @@ fn nvdec_opt_in_decodes_when_available() {
     wait("frames advance", || frames() > before);
     s.ok(&["stop"]);
 }
+
+#[test]
+#[ignore = "requires private headless Sway and ffmpeg; verifies audio opt-in degrades gracefully with no sound server"]
+fn audio_opt_in_never_breaks_video() {
+    let s = Session::new();
+    let out = s
+        .command("ffmpeg")
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=30:duration=4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:a",
+            "aac",
+            "-shortest",
+            "av.mp4",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "fixture: {out:?}");
+    // Optional sandbox sound server (pipewire + pipewire-pulse in the private
+    // runtime dir): when available we assert the real audio=on path;
+    // otherwise the graceful audio=error path is asserted instead.
+    let pulse_ok = std::path::Path::new("/usr/bin/pipewire").is_file()
+        && std::path::Path::new("/usr/bin/pipewire-pulse").is_file();
+    let mut pw_stack: Vec<Child> = Vec::new();
+    if pulse_ok {
+        for bin in ["pipewire", "pipewire-pulse"] {
+            pw_stack.push(
+                s.command(bin)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            );
+            sleep(Duration::from_secs(2));
+        }
+        wait("sandbox pulse socket", || {
+            s.root.join("pulse/native").exists()
+        });
+    }
+    let config = s.root.join(".config/omawall/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(
+        &config,
+        "hardware_acceleration = false\naudio = true\nwallpaper = '~/av.mp4'\n",
+    )
+    .unwrap();
+    s.ok(&["start"]);
+    let frames = || {
+        s.ok(&["status"])
+            .split("frames=")
+            .nth(1)
+            .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+            .unwrap_or_default()
+    };
+    // With the sandbox sound server the thread reports on; without one it
+    // reports error. Either way video must keep playing cleanly.
+    wait("audio state reported, video playing", || {
+        frames() > 5
+            && s.ok(&["status"]).lines().any(|line| {
+                line.starts_with(FIRST)
+                    && (line.contains("audio=on") || (!pulse_ok && line.contains("audio=error")))
+                    && !line.contains("error=")
+            })
+    });
+    s.ok(&["pause"]);
+    wait("paused audio reported", || {
+        s.ok(&["status"]).lines().any(|line| {
+            line.starts_with(FIRST)
+                && (line.contains("audio=paused") || (!pulse_ok && line.contains("audio=error")))
+        })
+    });
+    s.ok(&["resume"]);
+    let before = frames();
+    wait("video resumes after pause", || frames() > before);
+    s.ok(&["stop"]);
+    wait("daemon shutdown", || {
+        !s.root.join("omawall/control").exists()
+    });
+    for child in &mut pw_stack {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}

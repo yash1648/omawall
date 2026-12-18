@@ -22,8 +22,8 @@ use std::{
 /// else (procedural shaders) stays per-screen.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum GroupKey {
-    Shared(String, Option<PathBuf>, bool),
-    Own(u32, String, Option<PathBuf>, bool),
+    Shared(String, Option<PathBuf>, bool, bool),
+    Own(u32, String, Option<PathBuf>, bool, bool),
 }
 struct Group {
     player: Playback,
@@ -367,6 +367,7 @@ impl Session {
             None
         };
         let nvdec_owned = c.nvdec_enabled();
+        let audio_owned = c.audio;
         let ext = Path::new(path)
             .extension()
             .and_then(|x| x.to_str())
@@ -376,9 +377,20 @@ impl Session {
             ext.as_str(),
             "png" | "jpg" | "jpeg" | "webp" | "gif" | "mp4" | "mkv" | "webm" | "m4v"
         ) {
-            GroupKey::Shared(path.to_string(), node_owned.clone(), nvdec_owned)
+            GroupKey::Shared(
+                path.to_string(),
+                node_owned.clone(),
+                nvdec_owned,
+                audio_owned,
+            )
         } else {
-            GroupKey::Own(id, path.to_string(), node_owned.clone(), nvdec_owned)
+            GroupKey::Own(
+                id,
+                path.to_string(),
+                node_owned.clone(),
+                nvdec_owned,
+                audio_owned,
+            )
         };
         let Some(screen) = self.screens.get_mut(&id) else {
             bail!("missing output")
@@ -388,7 +400,7 @@ impl Session {
             if let std::collections::hash_map::Entry::Vacant(slot) = self.groups.entry(key.clone())
             {
                 slot.insert(Group {
-                    player: Playback::open(path, node_owned.as_deref(), nvdec_owned)?,
+                    player: Playback::open(path, node_owned.as_deref(), nvdec_owned, audio_owned)?,
                     presented: HashMap::new(),
                     adaptive: Adaptive::default(),
                 });
@@ -401,7 +413,7 @@ impl Session {
         let media = &mut group.player;
         if media.released {
             screen.window.bind()?;
-            media.reload(path, node_owned.as_deref(), nvdec_owned)?;
+            media.reload(path, node_owned.as_deref(), nvdec_owned, audio_owned)?;
             group.presented.clear();
             screen.released = false;
         }
@@ -409,7 +421,7 @@ impl Session {
             // Still image already presented (and dropped) for other members;
             // this screen has no copy. Reopen once to serve it.
             screen.window.bind()?;
-            *media = Playback::open(path, node_owned.as_deref(), nvdec_owned)?;
+            *media = Playback::open(path, node_owned.as_deref(), nvdec_owned, audio_owned)?;
             group.presented.clear();
         }
         // Point the surface color description at the source's transfer (HDR
@@ -442,7 +454,7 @@ impl Session {
             let reason = format!("DMA-BUF import unavailable: {e:#}; software decode");
             eprintln!("{reason}");
             screen.error = Some(reason);
-            *media = Playback::open(path, None, false)?;
+            *media = Playback::open(path, None, false, audio_owned)?;
             fell_back = true;
             media.present(&mut screen.renderer, w, h, c, true)?;
         }
@@ -531,9 +543,10 @@ impl Session {
                 };
                 let _ = write!(
                     result,
-                    "{} hdr={} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} adaptive_fps={} {}",
+                    "{} hdr={} audio={} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} adaptive_fps={} {}",
                     m.backend,
                     t.renderer.transfer,
+                    m.audio_state(),
                     m.size.0,
                     m.size.1,
                     t.count,
