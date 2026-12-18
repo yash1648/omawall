@@ -1,0 +1,28 @@
+P1 hot-path profiling evidence (2026-12-18, AMD Renoir renderD129, private gles2 Sway)
+Method: benches/wayland.sh baseline (10s cases), gprofng clock profiling
+(-p 1, debuginfo build), temporary per-phase thread-CPU timers (removed after
+measurement), per-thread /proc/<pid>/task utime+stime deltas.
+
+Per-frame CPU microseconds at 1080p30 (main thread, timer deltas over ~300 frames):
+  decode (demux+parser+VAAPI submit)   ~415 us
+  swap/commit (Mesa wayland EGL)       ~170 us
+  hwframe map (DRM PRIME export)        ~48 us
+  dmabuf import (after cache fix)       ~27 us
+  (draw/bind/uniforms/engine misc)     remainder
+Per-thread over 10 s: main 280 ms, Mesa cs0 helper 80 ms, all others ~0.
+gprofng exclusive: ioctl ~70% of samples; libgallium inclusive ~75%.
+=> Dominant costs are driver submission ioctls on both decode and swap paths,
+   not omawall Rust code. Import create/destroy (2x eglCreateImage +
+   2x eglDestroyImage per frame) eliminated by the EGLImage/texture cache.
+
+Identical bench (SECONDS_PER_CASE=10 SOAK_SECONDS=10), 1080p30 CPU%:
+  baseline (v0.2.0):        3.40%   submit_us typical ~460-504
+  cache v1 (image reuse):   3.20%   submit_us typical ~427-463
+  cache v2 (+texture/plane):3.20%   submit_us typical ~412-460
+  repeat runs after v2:     3.50-3.60% (variance across runs; same workload)
+120fps: 11.20 -> 9.50-10.20. 60fps: 6.60 -> 6.00-6.60. 4K30: 4.60 -> 4.10-4.20.
+Idle/static/paused/DPMS-off remain 0.00%. No case errors in any run.
+
+Conclusion: <2% at 1080p30 is not reachable on this driver path without
+reducing frames/decoded work (a quality tradeoff the project refuses).
+Remaining CPU is driver submission (decode + swap) + Mesa helper thread.

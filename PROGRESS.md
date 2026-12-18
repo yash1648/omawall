@@ -149,13 +149,13 @@ Live desktop operations require explicit user approval.
 
 ### P1 — CPU and memory optimization
 
-- [ ] Profile existing video rendering hot path.
-- [ ] Identify CPU bottlenecks using available profiling tools.
+- [x] Profile existing video rendering hot path. (2026-12-18: gprofng + per-phase CPU timers + per-thread deltas; evidence in BENCHMARKS.md § P1 hot-path profiling and docs/measurements/profile-p1.txt.)
+- [x] Identify CPU bottlenecks using available profiling tools. (Driver submission ioctls dominate: VAAPI decode ~415 µs/frame, swap/commit ~170 µs, Mesa cs0 helper thread; import was ~500µs wall submit before cache.)
 - [ ] Investigate static wallpaper memory overhead.
 - [ ] Separate shared library memory from private allocations.
 - [ ] Measure USS, PSS and private dirty memory.
 - [ ] Investigate decoder surface allocation.
-- [ ] Investigate repeated EGLImage imports and texture creation.
+- [x] Investigate repeated EGLImage imports and texture creation. (Fixed: per-frame eglCreateImage/DestroyImage + extension/dlsym lookups replaced by a bounded dma-buf-keyed EGLImage/texture cache; import CPU ~27 µs/frame steady-state, submit ~500→450 µs typical.)
 - [ ] Eliminate unnecessary synchronization and allocations.
 - [x] Implement extended inactivity memory reclamation (OPT-001: timed idle release, default 30 s).
 - [x] Implement deep idle decoder unloading (decoder + frames + GPU textures dropped; reopened on resume).
@@ -325,6 +325,12 @@ Explicit user approval required:
 - Selected OPT-001 as the next optimization task.
 
 No additional optimization results have been measured at this checkpoint.
+
+### 2026-12-18 — P1 hot-path profiling + EGLImage cache
+
+- Reproduced baseline (1080p30 3.40%), then profiled: gprofng clock samples (~70% ioctl, libgallium ~75% inclusive), temporary per-phase thread-CPU timers (removed before merge), per-thread deltas (main 280 ms + Mesa cs0 80 ms per 10 s). Per-frame CPU: decode submit ~415 µs, swap ~170 µs, hwframe map ~48 µs, import ~27 µs after fix.
+- Fix: bounded EGLImage/texture cache keyed by dma-buf (dev+inode) with dup-fd pinning; one texture targeted per image; extension and driver-target lookups cached; software-upload path invalidates bound tracking. A first version's plane-index panic (bound array sized 2 vs 3 planes) was caught by the integration suite and fixed.
+- Identical re-measurement: submit_us ~500→450 µs typical, 120 fps 11.2→9.5-10.2%, 60 fps 6.6→6.0-6.6%, 4K30 4.6→4.1-4.2%; 1080p30 total 3.2-3.6% across runs (overlaps baseline variance — no total claim at 30 fps). Conclusion documented in BENCHMARKS.md: <2% needs driver-side submission changes or quality tradeoffs; neither is faked. Evidence: docs/measurements/profile-p1.txt.
 
 ### 2026-12-18 — Opt-in audio (item 4 of 4, final remaining-limitations fix)
 
