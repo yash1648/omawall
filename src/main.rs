@@ -164,6 +164,12 @@ fn setup(args: &[String]) -> Result<()> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--help" | "-h" => {
+                println!(
+                    "usage: omawall setup [--wallpaper PATH] [--monitor NAME] [--save-default] [--autostart] [--handoff] [--non-interactive]"
+                );
+                return Ok(());
+            }
             "--wallpaper" => {
                 i += 1;
                 wallpaper = Some(args.get(i).context("--wallpaper needs a path?")?.clone());
