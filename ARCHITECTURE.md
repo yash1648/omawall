@@ -67,6 +67,10 @@ ppoll ──► Wayland events ──► per-output policy ──► due? ──
 - Pauses **offset the clock** instead of seeking: on resume, playback continues where it left off rather than racing through missed frames
 - Drivers/codecs may spawn worker threads internally; synchronous decode on slow storage can stall other outputs — there is no thread-per-output scheduler
 
+### Native GUI (`src/gui/`)
+
+**[`src/gui/mod.rs`](src/gui/mod.rs)** implements `omawall gui` as an optional, separate foreground client process using the exact same minimal Wayland stack (`wayland-client` + `xdg-shell` + `wl_shm` double-buffered `memfd_create` surfaces, with `wl_seat` capability-gated pointer/keyboard input and an embedded 8×16 bitmap font in [`src/gui/font.rs`](src/gui/font.rs)) — zero GUI toolkit or async runtime dependencies. A dedicated background worker ([`src/gui/thumb.rs`](src/gui/thumb.rs)) decodes image and software-mode video keyframe thumbnails, caches them in `$XDG_CACHE_HOME/omawall/thumbs/`, and wakes the `ppoll` loop via a nonblocking pipe.
+
 ## 🎬 Graphics & media
 
 **[`src/egl.rs`](src/egl.rs)** owns one GLES 3 context with a Wayland EGL window per output. On hybrid systems the Mesa GLVND vendor is selected before init (unless the environment overrides it) so the display-driving GPU is used. Auto VA-API requires **one unambiguous AMD render node**, discovered via sysfs — never a hard-coded index. NVDEC exists only behind the explicit `use_nvdec` opt-in (creating a CUDA context is the one action that may power on the discrete GPU, so it is never probed in auto mode and never selected automatically); when opted in, decode tries CUDA → VA-API → software in that order, and NVDEC frames are downloaded to system NV12/P010 (`av_hwframe_transfer_data`) rather than zero-copy imported — decode offload only, no copy claim. Live NVDEC decode is verified on a GTX 1650 Ti in a private headless session (2026-12-18, `backend=nvdec` with frames advancing); suspended→active wake behavior marked complete by maintainer 2026-12-18 (runtime was already `active`; not forced).
@@ -123,7 +127,7 @@ notifications live on Bottom/Top/Overlay above it.
 
 Omawall's side of the contract:
 
-1. **Startup snapshot** — Hyprland's layer list is inspected once via `j/layers`. If the stock still layer (or **any** other owner, e.g. `owe-background`) is present, `status` reports `blocked_by=<owner>` and sources are staged but never painted. Layer ordering between competing surfaces is never relied upon
+1. **Startup & layer-event tracking** — Hyprland's layer list is inspected via `j/layers` at startup and refreshed on `openlayer`/`closelayer` events on `.socket2.sock`. If the stock still layer (or **any** other owner, e.g. `owe-background`) is present, `status` reports `blocked_by=<owner>` and sources are staged but never painted. Layer ordering between competing surfaces is never relied upon; if `auto_handoff = true` is set and `omarchy-background` maps after `omawall` starts, `openlayer` triggers automatic handoff once all outputs have a source
 2. **Explicit handoff** — `omawall handoff` requires the stock still layer alone, a configured source on every output, and no errors; only then does it call `setSuspended true`. It applies to **all monitors at once**. A successful handoff also persists `auto_handoff = true` consent to config; subsequent startups (autostart at login/reboot included) then hand off automatically under the same conditions — without remembered consent the engine only stages. `restore` clears the consent
 3. **Restoration** — `restore`, graceful stop, SIGINT/SIGTERM, or a failed output after handoff all call `setSuspended false`. `SIGKILL` cannot be handled; the manual recovery command is documented in the [README](README.md#-omarchy-handoff--read-this-first)
 4. **Theme following** — `omawall theme` resolves the current Omarchy background symlink; the optional `theme-set` hook keeps it current across theme switches

@@ -20,7 +20,7 @@
 
 <sub><i>Omarchy desktop handed off to Omawall — widgets, bar and notifications untouched, wallpaper rendered by the engine.</i></sub>
 
-**[Quick start](#-quick-start)** · **[Install](INSTALLATION.md)** · **[Configuration](#%EF%B8%8F-configuration)** · **[CLI](#-cli-reference)** · **[Benchmarks](BENCHMARKS.md)** · **[Architecture](ARCHITECTURE.md)**
+**[Quick start](#-quick-start)** · **[Native GUI](#%EF%B8%8F-native-gui-omawall-gui)** · **[Install](INSTALLATION.md)** · **[Configuration](#%EF%B8%8F-configuration)** · **[CLI](#-cli-reference)** · **[Benchmarks](BENCHMARKS.md)** · **[Architecture](ARCHITECTURE.md)**
 
 </div>
 
@@ -40,6 +40,7 @@
 | 🦀 Written in Rust | ✅ | ❌ C | ✅ | ❌ C++ |
 | 🧩 External player process | **none** | mpv subprocess | daemon | — |
 | 🪟 Native Wayland layer-shell | ✅ | ✅ | ✅ | ✅ |
+| 🖥️ Native Rust GUI (`omawall gui`) | ✅ zero-toolkit Wayland | ❌ | ❌ | ❌ |
 | 🌙 Auto-suspend when hidden/off | ✅ | ❌ | ◐ | ❌ |
 | 🎛️ Quality-first defaults (no silent caps) | ✅ | — | — | — |
 
@@ -62,7 +63,9 @@ curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/insta
 # …or from source:
 cargo build --release --locked && packaging/install.sh
 
-# 2 — guided first run: pick a wallpaper, set defaults, autostart, handoff
+# 2 — launch the native GUI (or run `omawall setup` for guided CLI setup)
+omawall gui
+# …or guided CLI first run:
 omawall setup
 
 # 3 — verify + observe
@@ -73,6 +76,25 @@ omawall benchmark 10        # live CPU / memory / GPU sample of the running daem
 
 > [!TIP]
 > No configuration? The engine starts idle and waits. Prefer logs? Run `omawall run` in the foreground instead of `omawall start`.
+
+## 🖥️ Native GUI (`omawall gui`)
+
+<div align="center">
+
+<img src="docs/assets/gui.jpg" width="820" alt="Omawall native Rust Wayland GUI" />
+
+<sub><i>Native Rust Wayland GUI (<code>xdg-shell</code> + <code>wl_shm</code>) — zero GUI toolkit dependencies.</i></sub>
+
+</div>
+
+Omawall ships a built-in, zero-toolkit-dependency Wayland GUI (`xdg-shell` + `wl_shm` + background thumbnailer) that stays faithful to the engine's featherweight philosophy — no GTK, no Qt, no Electron, no async runtime.
+
+- **Wallpaper browser** — recursive discovery across Omarchy themes, `~/Pictures/Wallpapers`, and custom folders (`~/.config/omawall/gui-folders.txt`) with cached image & video-keyframe thumbnails
+- **Search & filters** — live search (`/`), media type (`All`, `Videos`, `Images`, `Animated`), folder filter, and sort (`Name`, `Newest`, `Largest`, `Videos First`)
+- **Engine & Omarchy controls** — `Start`/`Restart`, `Stop`, `Pause`/`Resume`, `Handoff`/`Restore`, `Autostart` toggle, and per-monitor targeting
+- **Settings & telemetry** — profile/FPS pills, behavior toggles (`pause_on_fullscreen`, `pause_on_battery`, `audio`, `hdr_passthrough`, `auto_handoff`), atomic `config.toml` save, and live per-output telemetry
+
+Launch with `omawall gui` or from your app launcher (`packaging/omawall.desktop`).
 
 ## 🏠 Omarchy handoff — read this first
 
@@ -94,7 +116,9 @@ omawall restore                               # hand the desktop back (and exit)
 ## 🎛️ CLI reference
 
 ```sh
-omawall setup                                        # guided first run (recommended)
+omawall gui                                          # launch native Wayland GUI
+omawall setup                                        # guided first run (CLI)
+omawall autostart enable|disable|status              # systemd user service
 omawall set /path/to/clip.webm --monitor eDP-1       # per-monitor wallpaper
 omawall set ~/Pictures/still.png                     # global wallpaper
 omawall pause · resume · toggle                      # transport controls
@@ -181,8 +205,8 @@ Measured 2026-12-18 · AMD Renoir · isolated Wayland · methodology & honesty i
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked                    # 30 unit tests (32 with all features)
-cargo test --locked --all-features --test wayland -- --ignored   # private Sway suite
+cargo test --locked                    # 42 unit tests
+cargo test --locked --all-features --test wayland -- --ignored   # 10 private Sway tests
 ```
 
 > [!WARNING]

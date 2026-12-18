@@ -50,13 +50,15 @@ Correctness and stability first. Then minimize CPU, RAM, GPU and power — **by 
 
 | Change | Start with |
 |---|---|
-| CLI, picker, startup, GPU env | `src/main.rs` |
+| CLI, `setup`, `autostart`, picker, startup, GPU env | `src/main.rs` |
+| Native Wayland `xdg-shell` + `wl_shm` GUI (`omawall gui`) | `src/gui/` |
 | Profiles, TOML, paths, monitor overrides | `src/config.rs` · `examples/config.toml` |
 | Socket permissions & instance lock | `src/ipc.rs` |
 | Event loop, per-output state, handoff | `src/engine.rs` |
-| Layer-shell, scaling, DPMS, presentation | `src/display.rs` |
-| Fullscreen, battery, logind | `src/policy.rs` |
+| Layer-shell, scaling, DPMS, color, presentation | `src/display.rs` |
+| Fullscreen, layer IPC, battery, logind | `src/policy.rs` |
 | FFmpeg init, codec pick, PRIME mapping, loop PTS | `build.rs` · `src/decoder.rs` |
+| Opt-in PulseAudio/PipeWire audio playback | `src/audio.rs` |
 | Stills, streaming, scheduling | `src/images.rs` · `src/playback.rs` |
 | EGL lifetime, plane import, color, scaling | `src/egl.rs` · `src/render.rs` · `shaders/` |
 | Procedural effects | `src/procedural.rs` · [docs/procedural.md](docs/procedural.md) |
@@ -69,8 +71,8 @@ Correctness and stability first. Then minimize CPU, RAM, GPU and power — **by 
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked                            # 19 tests
-cargo test --locked --all-features             # 21 tests
+cargo test --locked                            # 42 tests
+cargo test --locked --all-features             # 42 tests
 cargo build --locked --release
 cargo build --locked --release --all-features  # ⚠️ same output path — note which you measured
 cargo test --locked --all-features --test wayland -- --ignored   # private Sway suite

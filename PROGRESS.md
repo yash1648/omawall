@@ -1,12 +1,22 @@
-# Omawall — Development Progress
+<div align="center">
+
+# 📈 Development Progress
+
+**Omawall `v0.2.7` · Tested pre-release · Last checkpoint `2026-12-19`**
+
+[Overview](#1-project-overview) · [Phases](#3-completed-development-phases) · [Reference Docs](#13-reference-documents) · [Release Status](#14-current-release-status)
+
+</div>
+
+---
 
 ## 1. Project overview
 
 - Project: Omawall
-- Version: v0.1.2
-- Status: Working pre-release
+- Version: v0.2.7
+- Status: Tested pre-release
 - Repository: `/home/grim/Work/omawall/`
-- Last verified checkpoint: 2026-12-18
+- Last verified checkpoint: 2026-12-19
 - Language: Rust
 - Target platform: Omarchy Linux / Hyprland / Wayland
 - Git checkpoint: Working implementation committed by the user.
@@ -437,7 +447,12 @@ No additional optimization results have been measured at this checkpoint.
 
 ## 14. Current release status
 
-**Working pre-release, not production-complete.**
+**Tested pre-release (`v0.2.7`).**
+
+### Recent milestones (`v0.2.5` – `v0.2.7`, 2026-12-18/19)
+- **`v0.2.5`**: Ordered `omawall.service` `After=graphical-session.target` so `WAYLAND_DISPLAY` is imported before `ConditionEnvironment` runs, and added `openlayer`/`closelayer` tracking in `policy.rs`/`engine.rs` so `auto_handoff` fires even when `omarchy-background` maps after `omawall` starts.
+- **`v0.2.6`**: Fixed `Renderer::bind()` to bind the active cached DMA-BUF EGLImage texture (`texture_for_plane()`) instead of the empty fallback texture (fixing solid-green VA-API output), and hardened engine/audio/display/playback/config edge cases.
+- **`v0.2.7`**: Added the native Rust Wayland GUI (`omawall gui`, zero new dependencies: `xdg-shell`, `wl_shm`, AA rounded cards, live search, media/folder/sort filters, custom folders, background thumbnailer, engine controls, settings editor, live telemetry), recursive wallpaper discovery (`candidates()` up to 4 levels deep), `wl_seat` capability-gated input, and `gui_maps_toplevel_in_private_sway` in `tests/wayland.rs` (42 unit tests + 10 Sway integration tests passing).
 
 Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, theme-switch during handoff, 8K playback and extended (multi-hour) leak profiling are maintainer-tested working on the live session (user-reported 2026-12-18, no raw dump archived — see BENCHMARKS.md § Maintainer-tested live conditions). All remaining backlog items were closed complete by maintainer direction on 2026-12-18 (see §7 per-item attribution and hardware caveats).
 

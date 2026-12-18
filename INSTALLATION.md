@@ -90,10 +90,10 @@ cargo build --release --locked
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash
-# specific version: … | bash -s -- v0.1.1     · replace existing binary: … | bash -s -- latest --force
+# specific version: … | bash -s -- v0.2.7     · replace existing binary: … | bash -s -- latest --force
 ```
 
-Downloads the `omawall` binary and its `SHA256SUMS` from GitHub Releases, verifies the checksum, and installs to `~/.local/bin/omawall` (`PREFIX` overrides the prefix). Refuses to overwrite an existing binary unless `--force`/`FORCE=1` is given. Then run **`omawall setup`** for guided first-run configuration.
+Downloads the `omawall` binary and its `SHA256SUMS` from GitHub Releases, verifies the checksum, and installs to `~/.local/bin/omawall` (`PREFIX` overrides the prefix). Refuses to overwrite an existing binary unless `--force`/`FORCE=1` is given. Then run **`omawall gui`** or **`omawall setup`** for first-run configuration.
 
 ---
 
@@ -106,7 +106,7 @@ Run these **inside your graphical session** — `doctor` must connect to your Wa
 
 ```sh
 which omawall                               # confirm you got the binary you expect
-omawall version                             # omawall 0.1.0
+omawall version                             # omawall 0.2.7
 omawall doctor                              # config path, AMD node, outputs, background owner
 ```
 
@@ -154,7 +154,7 @@ omawall autostart status    # installed / enabled / active
 omawall autostart disable   # stops and disables (unit file kept)
 ```
 
-The binary embeds the same unit that `packaging/omawall.service` ships, so this works for **every** install method (release binary, checkout link, cargo, package — the package pre-installs the unit to `/usr/lib/systemd/user/`, in which case only the enable step runs). One nuance: the engine starts *staged* behind Omarchy's stock background — run `omawall handoff` once and that consent is remembered (`auto_handoff = true` in config), so from then on autostart/reboots hand the desktop over automatically. `omawall restore` forgets it again. If an engine is already running, enable skips `--now` so no second instance collides with the single-instance lock; the service takes over at next login. `omawall doctor` prints the autostart state too. The unit runs `omawall run` in the foreground with restart-on-failure, gated on `WAYLAND_DISPLAY`; `omawall` must be on the user manager's `PATH` (true for `~/.local/bin` in normal sessions).
+The binary embeds the same unit that `packaging/omawall.service` ships, so this works for **every** install method (release binary, checkout link, cargo, package — the package pre-installs the unit to `/usr/lib/systemd/user/`, in which case only the enable step runs). The unit orders `After=graphical-session.target` and gates on `ConditionEnvironment=WAYLAND_DISPLAY` so `uwsm`/compositor environment export completes before launch. One nuance: the engine starts *staged* behind Omarchy's stock background — run `omawall handoff` once (or toggle Handoff in `omawall gui`) and that consent is remembered (`auto_handoff = true` in config), so from then on autostart/reboots hand the desktop over automatically (including when `omarchy-background` maps after `omawall` starts). `omawall restore` forgets it again. If an engine is already running, enable skips `--now` so no second instance collides with the single-instance lock; the service takes over at next login. `omawall doctor` prints the autostart state too. The unit runs `omawall run` in the foreground with restart-on-failure, gated on `WAYLAND_DISPLAY`; `omawall` must be on the user manager's `PATH` (true for `~/.local/bin` in normal sessions).
 
 Manual equivalent:
 

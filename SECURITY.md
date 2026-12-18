@@ -10,7 +10,7 @@
 
 | Version | Supported |
 |---|---|
-| `0.1.x` (current) | ✅ Security fixes on `main` |
+| `0.2.x` (current) | ✅ Security fixes on `main` |
 | Older | ❌ Please upgrade — the engine is pre-1.0 and fixes land on the latest release |
 
 ## 🚨 Reporting a vulnerability
