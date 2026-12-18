@@ -3,6 +3,9 @@ profile = "quality"
 scaling = "fill"
 speed = 1.0
 hardware_acceleration = true
+# Pass HDR (PQ/HLG) sources through on HDR-capable outputs; otherwise they
+# are tone-mapped to SDR. Set false to always tone-map.
+# hdr_passthrough = true
 pause_on_fullscreen = true
 pause_on_battery = false
 # Release decoder + GPU textures after this many continuously paused seconds

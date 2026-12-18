@@ -188,6 +188,19 @@ Two 1080p outputs, 5 s samples (raw: [`docs/measurements/shared-decoding.txt`](d
 - **Independence:** with output 1 DPMS-off, its frame count froze (59→59) while the shared sibling advanced (77→123); on power-on both resumed (91 / 155). A paused/hidden member never stalls the group; the retained frame is dropped once all members presented it.
 - One `late_8ms=1` start was recorded on output 1 during the wallpaper-switch moment in the different-wallpapers case; none in shared steady state.
 
+## 🌈 HDR sources (2026-12-18, private Sway + live Hyprland)
+
+HDR (PQ/HLG) sources previously errored (`HDR transfer requires tone mapping`). Now:
+
+| Check | Result |
+|---|---|
+| PQ fixture (HEVC 10-bit, BT.2020/PQ) in private Sway | ✅ plays, `hdr=pq-tonemapped`, frames advancing, 0 skips/discards |
+| HLG fixture (BT.2020/HLG) in private Sway | ✅ plays, `hdr=hlg-tonemapped`, 0 skips/discards |
+| SDR source after HDR source | ✅ `hdr=sdr` path restored |
+| Live Hyprland 0.57 `omawall doctor` | ✅ `color-manager: pq=yes hlg=yes bt2020=yes descs-ready=2/2 outputs=eDP-1:sdr` — PQ/HLG descriptions negotiate and become ready against a real compositor; the SDR panel correctly selects tone-mapping |
+
+Caveats, stated plainly: the private-Sway harness renders with software GL/pixman (VA-API DMA-BUF import unavailable there), so these runs exercise **software decode + shader tone-mapping** — submit times from that harness are not comparable to the VA-API table above and no HDR CPU overhead figure is claimed. **HDR passthrough itself is unverified**: this host has no HDR output, so the `pq-passthrough` path (surface image description + untouched signal) is covered only by protocol gating logic and live negotiation, not by displayed HDR frames. Tone-mapping formula: inverse PQ EOTF / inverse HLG OETF → linear BT.2020 → BT.709 → Reinhard-style soft clip at 203 cd/m² reference → sRGB.
+
 ## ✅ Maintainer-tested live conditions (user-reported, 2026-12-18)
 
 Tested by the maintainer on their live Omarchy session and confirmed working properly in all conditions:
@@ -207,6 +220,7 @@ Tested by the maintainer on their live Omarchy session and confirmed working pro
 ## ⚠️ Not yet proven
 
 - Suspended-NVIDIA behavior (runtime stayed `active` on this host throughout testing — inconclusive, never forced)
+- HDR passthrough displayed frames (negotiation verified live; no HDR panel on this host — see HDR section above)
 - Nested Hyprland under this Sway (protocol version mismatch: Hyprland wanted `xdg_wm_base` v6, Sway offered v5)
 - Comparisons vs `mpvpaper` / `swww` / `hyprpaper` — none are installed; **no ranking is claimed**
 - `perf` / heaptrack / Valgrind / powertop profiles — not captured

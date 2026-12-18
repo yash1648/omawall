@@ -89,9 +89,9 @@ ppoll ──► Wayland events ──► per-output policy ──► due? ──
 
 Stated plainly — what this is **not**:
 
-- No ICC profiles, chroma-siting correction, display-matrix rotation, gamut mapping, or HDR mastering pipeline. Matrix conversion alone is not color management
-- 10-bit sources work via P010 / planar 10-bit input, but the tested output path is **8-bit SDR**
-- **PQ and HLG are refused**, not tone-mapped. A compositor advertising `wp_color_manager_v1` does not change this
+- No ICC profiles, chroma-siting correction, display-matrix rotation, or gamut mapping for SDR content. Matrix conversion alone is not color management
+- 10-bit sources work via P010 / planar 10-bit input. The EGL config prefers 10-bit channels (ARGB2101010 buffers) and falls back to 8-bit where unavailable
+- **PQ/HLG sources play.** When the compositor advertises `wp_color_manager_v1` (PQ + BT.2020), the output natively reports a PQ description with peak ≥400 cd/m², a 10-bit EGL config was selected, and `hdr_passthrough` is on, the surface carries a PQ/HLG BT.2020 image description and the signal passes through untouched for the compositor to convert to the panel. In every other case the shader tone-maps: inverse PQ EOTF / inverse HLG OETF → linear BT.2020 → BT.709 matrix → soft-clip rolloff referenced to 203 cd/m² → sRGB. `status` reports the result as `hdr=pq-passthrough|pq-tonemapped|hlg-passthrough|hlg-tonemapped|sdr`. Descriptions are only created for advertised transfer/primaries and only attached once `ready`, so no fatal protocol error can result from negotiation timing. Per-source mastering-display metadata is not parsed yet (default luminances are used); passthrough is unverified on HDR hardware — tone-mapping is verified in the private-Sway suite
 
 ## 🌙 Resource policy
 
