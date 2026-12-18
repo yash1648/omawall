@@ -10,6 +10,11 @@ use wayland_client::{
     protocol::{wl_callback, wl_compositor, wl_output, wl_region, wl_registry, wl_surface},
 };
 use wayland_protocols::wp::{
+    color_management::v1::client::{
+        wp_color_management_output_v1 as cmout, wp_color_management_surface_v1 as cmsurf,
+        wp_color_manager_v1 as cm, wp_image_description_creator_params_v1 as cmcreator,
+        wp_image_description_info_v1 as cminfo, wp_image_description_v1 as cmdesc,
+    },
     fractional_scale::v1::client::{
         wp_fractional_scale_manager_v1, wp_fractional_scale_v1 as fractional,
     },
@@ -36,6 +41,29 @@ impl Deref for Display {
     }
 }
 
+/// HDR transfer of the current/resulting source, when it is HDR at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HdrKind {
+    Pq,
+    Hlg,
+}
+impl HdrKind {
+    fn idx(self) -> usize {
+        match self {
+            Self::Pq => 0,
+            Self::Hlg => 1,
+        }
+    }
+}
+
+/// Userdata for image-description objects: ones we create parametrically are
+/// tracked by kind; output descriptions are only mined for their info.
+#[derive(Clone, Copy)]
+enum DescUser {
+    Make(HdrKind),
+    Output,
+}
+
 pub struct State {
     pub outputs: Vec<Output>,
     // Give the caller one iteration to release EGL windows before wl_surface.destroy.
@@ -46,6 +74,16 @@ pub struct State {
     fractional: Option<wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1>,
     power: Option<zwlr_output_power_manager_v1::ZwlrOutputPowerManagerV1>,
     presentation: Option<wp_presentation::WpPresentation>,
+    cm: Option<cm::WpColorManagerV1>,
+    cm_pq: bool,
+    cm_hlg: bool,
+    cm_bt2020: bool,
+    cm_set_luminances: bool,
+    cm_intents: Vec<cm::RenderIntent>,
+    cm_intent: Option<cm::RenderIntent>,
+    cm_descs: [Option<cmdesc::WpImageDescriptionV1>; 2],
+    cm_desc_ready: [bool; 2],
+    cm_desc_created: bool,
 }
 
 pub struct Output {
@@ -62,6 +100,13 @@ pub struct Output {
     viewport: Option<wp_viewport::WpViewport>,
     fractional: Option<fractional::WpFractionalScaleV1>,
     power: Option<power::ZwlrOutputPowerV1>,
+    cm_surface: Option<cmsurf::WpColorManagementSurfaceV1>,
+    cm_output: Option<cmout::WpColorManagementOutputV1>,
+    cm_info: Option<cminfo::WpImageDescriptionInfoV1>,
+    out_tf: Option<cm::TransferFunction>,
+    out_target_max: Option<u32>,
+    out_lum_max: Option<u32>,
+    hdr_kind: Option<HdrKind>,
     logical: Option<(u32, u32)>,
     mode: (u32, u32),
     rotated: bool,
@@ -92,6 +137,16 @@ impl Display {
             fractional: globals.bind(&qh, 1..=1, ()).ok(),
             power: globals.bind(&qh, 1..=1, ()).ok(),
             presentation: globals.bind(&qh, 1..=1, ()).ok(),
+            cm: globals.bind(&qh, 1..=3, ()).ok(),
+            cm_pq: false,
+            cm_hlg: false,
+            cm_bt2020: false,
+            cm_set_luminances: false,
+            cm_intents: Vec::new(),
+            cm_intent: None,
+            cm_descs: [None, None],
+            cm_desc_ready: [false, false],
+            cm_desc_created: false,
         };
         for global in globals.contents().clone_list() {
             if global.interface == "wl_output" {
@@ -99,6 +154,10 @@ impl Display {
             }
         }
         queue.roundtrip(&mut state)?;
+        if state.cm.is_some() {
+            // Collect color-management supported sets/output descriptions.
+            queue.roundtrip(&mut state)?;
+        }
         let display = Self {
             state,
             queue,
@@ -147,6 +206,52 @@ impl Display {
             }
         }
     }
+    /// Point the output surface's color description at `kind` (HDR
+    /// passthrough), or clear it for SDR. Returns true only when the surface
+    /// state now matches passthrough for `kind` and is safe to feed
+    /// un-tonemapped HDR signal values. Never sends a request with a
+    /// not-ready description or an unadvertised intent (fatal errors).
+    pub fn surface_hdr(&mut self, id: u32, kind: Option<HdrKind>) -> bool {
+        let ready = kind.is_some_and(|k| self.state.cm_desc_ready[k.idx()]);
+        let intent = self.state.cm_intent;
+        let desc = kind.and_then(|k| self.state.cm_descs[k.idx()].clone());
+        let capable = self.state.hdr_capable(id);
+        let Some(o) = self.state.find(id) else {
+            return false;
+        };
+        match kind {
+            None => {
+                if o.hdr_kind.is_some() {
+                    if let Some(s) = &o.cm_surface {
+                        s.unset_image_description();
+                    }
+                    o.hdr_kind = None;
+                }
+                true
+            }
+            Some(k) => {
+                if o.hdr_kind == Some(k) {
+                    return true;
+                }
+                if o.hdr_kind.is_some() {
+                    if let Some(s) = &o.cm_surface {
+                        s.unset_image_description();
+                    }
+                    o.hdr_kind = None;
+                }
+                if ready
+                    && capable
+                    && let (Some(s), Some(d), Some(intent)) = (&o.cm_surface, &desc, intent)
+                {
+                    s.set_image_description(d, intent);
+                    o.hdr_kind = Some(k);
+                    return true;
+                }
+                false
+            }
+        }
+    }
+
     pub fn unmap(&mut self, id: u32) {
         if let Some(o) = self.state.find(id) {
             o.surface.attach(None, 0, 0);
@@ -178,6 +283,75 @@ fn nonblocking<T>(result: Result<T, WaylandError>) -> Result<()> {
 }
 
 impl State {
+    /// True when this output natively reports a PQ image description with a
+    /// genuinely HDR peak (>= 400 cd/m²), so HDR passthrough is meaningful.
+    fn hdr_capable(&self, id: u32) -> bool {
+        if !(self.cm_pq && self.cm_bt2020) {
+            return false;
+        }
+        self.outputs.iter().find(|o| o.id == id).is_some_and(|o| {
+            o.out_tf == Some(cm::TransferFunction::St2084Pq)
+                && o.out_target_max.or(o.out_lum_max).is_some_and(|m| m >= 400)
+        })
+    }
+
+    pub fn cm_summary(&self) -> String {
+        if self.cm.is_none() {
+            return "color-manager: unavailable".into();
+        }
+        let yn = |b: bool| if b { "yes" } else { "no" };
+        let outs: Vec<String> = self
+            .outputs
+            .iter()
+            .map(|o| {
+                format!(
+                    "{}:{}",
+                    o.name,
+                    if self.hdr_capable(o.id) { "hdr" } else { "sdr" }
+                )
+            })
+            .collect();
+        format!(
+            "color-manager: pq={} hlg={} bt2020={} descs-ready={}/{} outputs={}",
+            yn(self.cm_pq),
+            yn(self.cm_hlg),
+            yn(self.cm_bt2020),
+            self.cm_desc_ready.iter().filter(|b| **b).count(),
+            2,
+            outs.join(",")
+        )
+    }
+
+    /// Create the PQ/HLG BT.2020 image descriptions once the compositor's
+    /// supported sets are known. Only advertised tf/primaries are requested:
+    /// invalid requests are fatal protocol errors.
+    fn create_cm_descriptions(&mut self, qh: &QueueHandle<Self>) {
+        if self.cm_desc_created {
+            return;
+        }
+        self.cm_desc_created = true;
+        let Some(cm) = self.cm.take() else { return };
+        for (kind, tf, supported) in [
+            (HdrKind::Pq, cm::TransferFunction::St2084Pq, self.cm_pq),
+            (HdrKind::Hlg, cm::TransferFunction::Hlg, self.cm_hlg),
+        ] {
+            if !supported || !self.cm_bt2020 {
+                continue;
+            }
+            let creator = cm.create_parametric_creator(qh, ());
+            creator.set_tf_named(tf);
+            creator.set_primaries_named(cm::Primaries::Bt2020);
+            if self.cm_set_luminances {
+                // min_lum is in 0.0001 cd/m² units; max/reference are cd/m².
+                // With PQ the max is ignored (min + 10000 cd/m²).
+                creator.set_luminances(0, 10000, 203);
+            }
+            let desc = creator.create(qh, DescUser::Make(kind));
+            self.cm_descs[kind.idx()] = Some(desc);
+        }
+        self.cm = Some(cm);
+    }
+
     fn find(&mut self, id: u32) -> Option<&mut Output> {
         self.outputs.iter_mut().find(|o| o.id == id)
     }
@@ -221,6 +395,12 @@ impl State {
             .power
             .as_ref()
             .map(|p| p.get_output_power(&output, qh, id));
+        let cm_surface = self.cm.as_ref().map(|c| c.get_surface(&surface, qh, ()));
+        let cm_output = self.cm.as_ref().map(|c| c.get_output(&output, qh, id));
+        let cm_info = cm_output.as_ref().map(|co| {
+            let d = co.get_image_description(qh, DescUser::Output);
+            d.get_information(qh, id)
+        });
         surface.commit();
         self.outputs.push(Output {
             id,
@@ -236,6 +416,13 @@ impl State {
             viewport,
             fractional,
             power,
+            cm_surface,
+            cm_output,
+            cm_info,
+            out_tf: None,
+            out_target_max: None,
+            out_lum_max: None,
+            hdr_kind: None,
             logical: None,
             mode: (0, 0),
             rotated: false,
@@ -295,6 +482,12 @@ impl Output {
 
 impl Drop for Output {
     fn drop(&mut self) {
+        if let Some(s) = &self.cm_surface {
+            s.destroy();
+        }
+        if let Some(o) = &self.cm_output {
+            o.destroy();
+        }
         if let Some(p) = &self.power {
             p.destroy();
         }
@@ -478,6 +671,113 @@ impl Dispatch<feedback::WpPresentationFeedback, u32> for State {
         t.outstanding = t.outstanding.saturating_sub(1);
     }
 }
+impl Dispatch<cm::WpColorManagerV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &cm::WpColorManagerV1,
+        event: cm::Event,
+        _: &(),
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        use cm::{Event, Feature, Primaries, RenderIntent, TransferFunction};
+        match event {
+            Event::SupportedTfNamed {
+                tf: WEnum::Value(tf),
+            } => match tf {
+                TransferFunction::St2084Pq => state.cm_pq = true,
+                TransferFunction::Hlg => state.cm_hlg = true,
+                _ => {}
+            },
+            Event::SupportedPrimariesNamed {
+                primaries: WEnum::Value(Primaries::Bt2020),
+            } => state.cm_bt2020 = true,
+            Event::SupportedFeature {
+                feature: WEnum::Value(Feature::SetLuminances),
+            } => state.cm_set_luminances = true,
+            Event::SupportedIntent {
+                render_intent: WEnum::Value(i),
+            } => state.cm_intents.push(i),
+            Event::Done => {
+                state.cm_intent = [
+                    RenderIntent::Perceptual,
+                    RenderIntent::Relative,
+                    RenderIntent::Absolute,
+                ]
+                .iter()
+                .find(|i| state.cm_intents.contains(i))
+                .copied()
+                .or_else(|| state.cm_intents.first().copied());
+                state.create_cm_descriptions(qh);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<cmdesc::WpImageDescriptionV1, DescUser> for State {
+    fn event(
+        state: &mut Self,
+        _: &cmdesc::WpImageDescriptionV1,
+        event: cmdesc::Event,
+        user: &DescUser,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let DescUser::Make(kind) = user else { return };
+        match event {
+            cmdesc::Event::Ready { .. } | cmdesc::Event::Ready2 { .. } => {
+                state.cm_desc_ready[kind.idx()] = true
+            }
+            cmdesc::Event::Failed { .. } => state.cm_desc_ready[kind.idx()] = false,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<cmout::WpColorManagementOutputV1, u32> for State {
+    fn event(
+        state: &mut Self,
+        _: &cmout::WpColorManagementOutputV1,
+        event: cmout::Event,
+        id: &u32,
+        _: &Connection,
+        qh: &QueueHandle<Self>,
+    ) {
+        if matches!(event, cmout::Event::ImageDescriptionChanged)
+            && let Some(o) = state.find(*id)
+        {
+            o.cm_info = None;
+            if let Some(co) = &o.cm_output {
+                let d = co.get_image_description(qh, DescUser::Output);
+                o.cm_info = Some(d.get_information(qh, *id));
+            }
+        }
+    }
+}
+
+impl Dispatch<cminfo::WpImageDescriptionInfoV1, u32> for State {
+    fn event(
+        state: &mut Self,
+        _: &cminfo::WpImageDescriptionInfoV1,
+        event: cminfo::Event,
+        id: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let Some(o) = state.find(*id) else { return };
+        match event {
+            cminfo::Event::TfNamed {
+                tf: WEnum::Value(tf),
+            } => o.out_tf = Some(tf),
+            cminfo::Event::TargetLuminance { max_lum, .. } => o.out_target_max = Some(max_lum),
+            cminfo::Event::Luminances { max_lum, .. } => o.out_lum_max = Some(max_lum),
+            _ => {}
+        }
+    }
+}
+delegate_noop!(State: ignore cmsurf::WpColorManagementSurfaceV1);
+delegate_noop!(State: ignore cmcreator::WpImageDescriptionCreatorParamsV1);
 delegate_noop!(State: ignore wp_presentation::WpPresentation);
 delegate_noop!(State: ignore wl_surface::WlSurface);
 delegate_noop!(State: ignore wl_region::WlRegion);

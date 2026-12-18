@@ -35,6 +35,9 @@ pub struct Config {
     pub speed: f64,
     pub scaling: String,
     pub hardware_acceleration: bool,
+    /// Allow HDR passthrough on HDR-capable outputs; when false (or when the
+    /// output/compositor cannot), HDR sources are tone-mapped to SDR.
+    pub hdr_passthrough: bool,
     pub pause_on_fullscreen: bool,
     pub pause_on_battery: bool,
     pub battery_fps: Option<u32>,
@@ -52,6 +55,7 @@ impl Default for Config {
             speed: 1.,
             scaling: "fill".into(),
             hardware_acceleration: true,
+            hdr_passthrough: true,
             pause_on_fullscreen: true,
             pause_on_battery: false,
             battery_fps: None,
