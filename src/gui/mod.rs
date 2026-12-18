@@ -8,6 +8,9 @@ mod thumb;
 #[cfg(target_os = "linux")]
 mod wayland;
 
+#[cfg(target_os = "windows")]
+mod windows;
+
 use anyhow::Result;
 
 pub fn run() -> Result<()> {
@@ -15,7 +18,11 @@ pub fn run() -> Result<()> {
     {
         wayland::run()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        windows::run()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         anyhow::bail!("GUI host is not implemented for this operating system yet")
     }

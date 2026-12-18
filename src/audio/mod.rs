@@ -20,11 +20,7 @@ use std::{
 #[cfg(target_os = "linux")]
 mod pulse;
 #[cfg(target_os = "windows")]
-mod waveout {
-    pub(crate) fn run(shared: std::sync::Arc<super::Shared>) {
-        shared.fail();
-    }
-}
+mod waveout;
 #[cfg(target_os = "macos")]
 mod coreaudio {
     pub(crate) fn run(shared: std::sync::Arc<super::Shared>) {
