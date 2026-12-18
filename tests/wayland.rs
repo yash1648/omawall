@@ -495,3 +495,50 @@ fn hdr_sources_tonemapped_on_sdr_output() {
     });
     s.ok(&["stop"]);
 }
+
+#[test]
+#[ignore = "requires private headless Sway and ffmpeg; verifies the NVDEC gate without touching any GPU"]
+fn nvdec_never_attempted_when_hardware_acceleration_off() {
+    let s = Session::new();
+    let out = s
+        .command("ffmpeg")
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=320x180:rate=30:duration=3",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "sdr.mp4",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "fixture: {out:?}");
+    // use_nvdec alone must never enable the CUDA path: hardware_acceleration
+    // gates it, so this plays in software on any host, GPU untouched.
+    let config = s.root.join(".config/omawall/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(
+        &config,
+        "hardware_acceleration = false\nuse_nvdec = true\nwallpaper = '~/sdr.mp4'\n",
+    )
+    .unwrap();
+    s.ok(&["start"]);
+    wait("software backend, nvdec gated off", || {
+        s.ok(&["status"]).lines().any(|line| {
+            line.starts_with(FIRST)
+                && line.contains("software hdr=sdr")
+                && !line.contains("nvdec=")
+                && !line.contains("error=")
+        })
+    });
+    s.ok(&["stop"]);
+}
