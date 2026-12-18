@@ -1,0 +1,162 @@
+== idle ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true idle
+pid=75204 sample=5.000s CPU=0.00% (one core)
+RSS=30492 KiB PSS=8759 KiB heap RSS=264 KiB
+context switches: voluntary=0 involuntary=0
+DRM VRAM=n/a engines: n/a
+AMD GPU (device): 10.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true idle
+OK
+== test.png ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true image source=1920x1080 frames=1 late_8ms=0 skipped=0 submit_us=7532 paused=false presented_total=1 discarded_total=0 last_interval_us=0
+pid=75204 sample=5.000s CPU=0.00% (one core)
+RSS=96228 KiB PSS=30991 KiB heap RSS=10732 KiB
+context switches: voluntary=0 involuntary=0
+DRM VRAM=2084 KiB engines: compute=0.00% gfx=0.00%
+AMD GPU (device): 19.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true image source=1920x1080 frames=1 late_8ms=0 skipped=0 submit_us=7532 paused=false presented_total=1 discarded_total=0 last_interval_us=0
+OK
+== 1920x1080:120.mp4 ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=123 late_8ms=0 skipped=0 submit_us=390 paused=false presented_total=124 discarded_total=0 last_interval_us=8484
+pid=75204 sample=5.000s CPU=10.60% (one core)
+RSS=112976 KiB PSS=42273 KiB heap RSS=19232 KiB
+context switches: voluntary=3168 involuntary=5
+DRM VRAM=2140 KiB engines: compute=0.00% dec=30.04% gfx=6.72%
+AMD GPU (device): 19.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=725 late_8ms=0 skipped=0 submit_us=382 paused=false presented_total=725 discarded_total=0 last_interval_us=8303
+OK
+== 1920x1080:30.mp4 ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=31 late_8ms=0 skipped=0 submit_us=486 paused=false presented_total=761 discarded_total=0 last_interval_us=33194
+pid=75204 sample=5.000s CPU=3.20% (one core)
+RSS=113516 KiB PSS=42451 KiB heap RSS=19528 KiB
+context switches: voluntary=787 involuntary=3
+DRM VRAM=2144 KiB engines: compute=0.00% dec=10.48% gfx=1.72%
+AMD GPU (device): 20.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=181 late_8ms=0 skipped=0 submit_us=488 paused=false presented_total=911 discarded_total=0 last_interval_us=33093
+OK
+== 1920x1080:60.mp4 ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=62 late_8ms=0 skipped=0 submit_us=430 paused=false presented_total=975 discarded_total=0 last_interval_us=16198
+pid=75204 sample=5.000s CPU=6.80% (one core)
+RSS=113556 KiB PSS=45712 KiB heap RSS=19568 KiB
+context switches: voluntary=1584 involuntary=9
+DRM VRAM=2144 KiB engines: compute=0.00% dec=19.65% gfx=3.45%
+AMD GPU (device): 10.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=362 late_8ms=0 skipped=0 submit_us=509 paused=false presented_total=1275 discarded_total=0 last_interval_us=16515
+OK
+== 3840x2160:30.mp4 ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=3840x2160 frames=30 late_8ms=0 skipped=0 submit_us=581 paused=false presented_total=1308 discarded_total=0 last_interval_us=33200
+pid=75204 sample=5.000s CPU=4.40% (one core)
+RSS=118972 KiB PSS=51208 KiB heap RSS=27012 KiB
+context switches: voluntary=787 involuntary=13
+DRM VRAM=15404 KiB engines: compute=0.00% dec=33.41% gfx=2.50%
+AMD GPU (device): 10.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=3840x2160 frames=180 late_8ms=0 skipped=0 submit_us=559 paused=false presented_total=1457 discarded_total=0 last_interval_us=33230
+OK
+== 30 FPS soak ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=31 late_8ms=0 skipped=0 submit_us=549 paused=false presented_total=1491 discarded_total=0 last_interval_us=33041
+pid=75204 sample=15.000s CPU=3.33% (one core)
+RSS=113044 KiB PSS=45226 KiB heap RSS=19056 KiB
+context switches: voluntary=2355 involuntary=151
+DRM VRAM=17628 KiB engines: compute=0.00% dec=10.50% gfx=1.81%
+AMD GPU (device): 13.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=481 late_8ms=0 skipped=0 submit_us=567 paused=false presented_total=1941 discarded_total=0 last_interval_us=33213
+OK
+== paused ==
+pid=75204 profile=Quality paused=true battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=483 late_8ms=0 skipped=0 submit_us=566 paused=true presented_total=1943 discarded_total=0 last_interval_us=33488
+pid=75204 sample=5.000s CPU=0.00% (one core)
+RSS=113044 KiB PSS=45302 KiB heap RSS=19056 KiB
+context switches: voluntary=0 involuntary=0
+DRM VRAM=17628 KiB engines: compute=0.00% dec=0.00% gfx=0.00%
+AMD GPU (device): 10.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=true battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=483 late_8ms=0 skipped=0 submit_us=566 paused=true presented_total=1943 discarded_total=0 last_interval_us=33488
+OK
+[
+  {
+    "success": true
+  }
+]
+== DPMS-off ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=false vaapi-dmabuf source=1920x1080 frames=483 late_8ms=0 skipped=0 submit_us=566 paused=true presented_total=1943 discarded_total=0 last_interval_us=33488
+pid=75204 sample=5.001s CPU=0.00% (one core)
+RSS=113044 KiB PSS=45274 KiB heap RSS=19056 KiB
+context switches: voluntary=0 involuntary=0
+DRM VRAM=17628 KiB engines: compute=0.00% dec=0.00% gfx=0.00%
+AMD GPU (device): 10.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=false vaapi-dmabuf source=1920x1080 frames=483 late_8ms=0 skipped=0 submit_us=566 paused=true presented_total=1943 discarded_total=0 last_interval_us=33488
+[
+  {
+    "success": true
+  }
+]
+OK
+== ultra-saver ==
+pid=75204 profile=UltraSaver paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=500 late_8ms=0 skipped=16 submit_us=567 paused=false presented_total=1960 discarded_total=0 last_interval_us=66787
+pid=75204 sample=5.000s CPU=2.20% (one core)
+RSS=113184 KiB PSS=45406 KiB heap RSS=19196 KiB
+context switches: voluntary=569 involuntary=2
+DRM VRAM=17628 KiB engines: compute=0.00% dec=10.22% gfx=0.97%
+AMD GPU (device): 10.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=UltraSaver paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=575 late_8ms=0 skipped=91 submit_us=568 paused=false presented_total=2035 discarded_total=0 last_interval_us=66426
+OK
+OK
+== software ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true software source=1920x1080 frames=31 late_8ms=0 skipped=0 submit_us=1185 paused=false presented_total=2067 discarded_total=0 last_interval_us=33018
+pid=75204 sample=5.000s CPU=30.80% (one core)
+RSS=154344 KiB PSS=86403 KiB heap RSS=14544 KiB
+context switches: voluntary=1061 involuntary=52
+DRM VRAM=16752 KiB engines: compute=0.00% dec=0.00% gfx=2.48%
+AMD GPU (device): 24.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true software source=1920x1080 frames=181 late_8ms=0 skipped=0 submit_us=1053 paused=false presented_total=2217 discarded_total=0 last_interval_us=33303
+OK
+[
+  {
+    "success": true
+  }
+]
+OK
+== two-outputs ==
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=31 late_8ms=0 skipped=0 submit_us=398 paused=false presented_total=2249 discarded_total=0 last_interval_us=33575
+HEADLESS-2 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=30 late_8ms=0 skipped=0 submit_us=441 paused=false presented_total=30 discarded_total=0 last_interval_us=33273
+pid=75204 sample=5.000s CPU=6.20% (one core)
+RSS=128776 KiB PSS=59959 KiB heap RSS=29624 KiB
+context switches: voluntary=1568 involuntary=77
+DRM VRAM=20096 KiB engines: compute=0.00% dec=21.03% gfx=3.64%
+AMD GPU (device): 33.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=75204 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=182 late_8ms=0 skipped=0 submit_us=431 paused=false presented_total=2400 discarded_total=0 last_interval_us=32451
+HEADLESS-2 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=181 late_8ms=0 skipped=0 submit_us=501 paused=false presented_total=181 discarded_total=0 last_interval_us=33329
