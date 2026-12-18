@@ -201,6 +201,19 @@ HDR (PQ/HLG) sources previously errored (`HDR transfer requires tone mapping`). 
 
 Caveats, stated plainly: the private-Sway harness renders with software GL/pixman (VA-API DMA-BUF import unavailable there), so these runs exercise **software decode + shader tone-mapping** — submit times from that harness are not comparable to the VA-API table above and no HDR CPU overhead figure is claimed. **HDR passthrough itself is unverified**: this host has no HDR output, so the `pq-passthrough` path (surface image description + untouched signal) is covered only by protocol gating logic and live negotiation, not by displayed HDR frames. Tone-mapping formula: inverse PQ EOTF / inverse HLG OETF → linear BT.2020 → BT.709 → Reinhard-style soft clip at 203 cd/m² reference → sRGB.
 
+## 🚀 NVDEC opt-in (2026-12-18, private Sway + GTX 1650 Ti, authorized)
+
+With `use_nvdec = true` + `hardware_acceleration = true` in a sandbox config, a 320×180 H.264 fixture in the private headless Sway:
+
+| Check | Result |
+|---|---|
+| Backend | ✅ `nvdec` (CUDA frames produced and downloaded; no fallback logged) |
+| Playback | ✅ frames 61 → 123 over 2 s, `late_8ms=0 skipped=0`, `discarded_total=0` |
+| Gate (separate test) | ✅ `use_nvdec` with `hardware_acceleration = false` plays software — CUDA never attempted |
+| `doctor` (default config) | ✅ `nvidia: Some("/dev/dri/renderD128") nvdec=off` via sysfs reads only |
+
+Caveats: the NVIDIA runtime was already `active` before the test on this host, so **wake-from-suspended is unproven** (and was not forced). This verifies decode + download on the software-render harness; NVDEC CPU/PSS on the VA-API-class path is not claimed — frames take the system-memory upload route by design (see ARCHITECTURE). Covered durably by `nvdec_opt_in_decodes_when_available` in the ignored suite (asserts `nvdec` backend when an NVIDIA node is present).
+
 ## ✅ Maintainer-tested live conditions (user-reported, 2026-12-18)
 
 Tested by the maintainer on their live Omarchy session and confirmed working properly in all conditions:
