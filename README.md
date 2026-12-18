@@ -27,7 +27,7 @@
 ---
 
 > [!IMPORTANT]
-> **Status: tested pre-release (`v0.2.6`), not a production certification.** Live handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session. Physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K playback and multi-hour runs are maintainer-tested working on a live session (user-reported, no raw dump archived — see [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18)). See [Known limitations](#%EF%B8%8F-status--known-limitations).
+> **Status: tested pre-release (`v0.2.7`), not a production certification.** Live handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session. Physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K playback and multi-hour runs are maintainer-tested working on a live session (user-reported, no raw dump archived — see [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18)). See [Known limitations](#%EF%B8%8F-status--known-limitations).
 
 ## ✨ Why Omawall?
 

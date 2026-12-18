@@ -13,6 +13,16 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.7] — 2026-12-19
+
+### Added
+
+- **Native Rust Wayland GUI (`omawall gui`)** — pure `wayland-client` + `xdg-shell` + `wl_shm` interface with zero new dependencies: antialiased rounded cards, live search, media type / folder / sort filters, custom folder persistence (`~/.config/omawall/gui-folders.txt`), background thumbnailer with disk cache, engine/handoff/autostart controls, profile & config editor, and live monitor telemetry (`packaging/omawall.desktop` updated to launch `omawall gui`)
+
+### Fixed
+
+- **Recursive wallpaper discovery** — `candidates()` now scans up to 4 levels deep so wallpapers inside subdirectories (such as `~/Pictures/Wallpapers/Live/` and `Aether/`) appear in `omawall gui`, `setup`, and `picker`
+
 ## [0.2.6] — 2026-12-18
 
 ### Fixed
@@ -122,7 +132,8 @@ First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprlan
 - No shared decoding across monitors; no deep-idle resource release
 - Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
 
-[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.6...HEAD
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.7...HEAD
+[0.2.7]: https://github.com/yash1648/omawall/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/yash1648/omawall/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/yash1648/omawall/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/yash1648/omawall/compare/v0.2.3...v0.2.4
