@@ -13,12 +13,11 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-18
+
 ### Added
 
 - **HDR source support** — PQ/HLG video no longer rejected. On outputs that advertise `wp_color_manager_v1` with a native PQ description (peak ≥400 cd/m²) and 10-bit buffers, HDR passes through with a BT.2020 PQ/HLG surface image description (`hdr_passthrough`, default on); everywhere else the shader tone-maps HDR to SDR (inverse PQ/HLG → BT.2020→709 → soft clip → sRGB). `status` reports `hdr=pq-passthrough|pq-tonemapped|hlg-passthrough|hlg-tonemapped|sdr`; `doctor` prints color-manager capability. Passthrough unverified on HDR hardware (no HDR panel on the dev host); tone-mapping verified in the private-Sway suite
-
-### Added
-
 - **Opt-in audio** (`audio = true`, default off) — decodes the video's audio track in-process, resamples to stereo 48 kHz, and plays it via PulseAudio/PipeWire-pulse on a dedicated thread, PTS-synced to the video and pausing with it. Bounded queue, failures contained to `audio=error` in `status` (video never breaks), clean shutdown even against a stalled/sinkless server. Verified with a sandbox PipeWire stack in the private-Sway suite. Requires `libpulse` at build/runtime; approximate sync at `speed ≠ 1.0`
 - **Opt-in NVDEC** (`use_nvdec = true`, requires `hardware_acceleration`) — FFmpeg CUDA/NVDEC decode downloaded to system frames, with NVDEC → VA-API → software fallback. Never probed or attempted in auto mode (creating a CUDA context may power on the discrete GPU); `status` backend reports `nvdec` only when CUDA frames were actually produced, and `doctor` reports NVIDIA presence from sysfs reads only. Live-verified 2026-12-18 on a GTX 1650 Ti in a private headless session (`backend=nvdec`, frames advancing, 0 skips/discards); wake-from-suspended unproven (runtime already active)
 - **Opt-in `adaptive` profile** — steps the presentation FPS cap down (full → 60 → 30 → 15) only under sustained measured lateness (≥10% of a 60-frame window >8 ms late), stepping back up after three clean windows; configured `max_fps`/battery caps act as ceilings. Default Quality profile is unchanged and never degrades. `status` reports `adaptive_fps=`. Presentation-rate only: skipped frames are still decoded
@@ -80,7 +79,8 @@ First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprlan
 - No shared decoding across monitors; no deep-idle resource release
 - Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
 
-[Unreleased]: https://github.com/yash1648/omawall/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/yash1648/omawall/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/yash1648/omawall/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/yash1648/omawall/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/yash1648/omawall/releases/tag/v0.1.0
