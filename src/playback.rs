@@ -54,6 +54,8 @@ struct Clock {
     origin: Option<Instant>,
     pause: Option<Instant>,
     last_pts: Option<Duration>,
+    // Position a reloaded source was resumed at; due times count from here.
+    epoch: Duration,
 }
 impl Clock {
     fn pause(&mut self, now: Instant, stop: bool) {
@@ -66,7 +68,8 @@ impl Clock {
         }
     }
     fn due(&self, pts: Duration, speed: f64) -> Result<Option<Instant>> {
-        let offset = Duration::try_from_secs_f64(pts.as_secs_f64() / speed)?;
+        let offset =
+            Duration::try_from_secs_f64(pts.saturating_sub(self.epoch).as_secs_f64() / speed)?;
         self.origin
             .map(|base| base.checked_add(offset).context("invalid PTS"))
             .transpose()
@@ -83,6 +86,9 @@ pub struct Playback {
     // Keep the VA surface alive until the texture is replaced, without av_frame_clone.
     displayed: Option<Frame>,
     clock: Clock,
+    /// True after unload(): decoder and pending/displayed frames are dropped
+    /// and position is retained in the clock until reload().
+    pub released: bool,
     pub backend: &'static str,
     pub size: (u32, u32),
     pub late: u64,
@@ -125,6 +131,7 @@ impl Playback {
             pending,
             displayed: None,
             clock: Clock::default(),
+            released: false,
             backend,
             size: (0, 0),
             late: 0,
@@ -133,6 +140,42 @@ impl Playback {
     }
     pub fn pause(&mut self, now: Instant, stop: bool) {
         self.clock.pause(now, stop)
+    }
+    /// Drop the decoder, pending and displayed frames. Playback position
+    /// (clock.last_pts) is retained so reload() can resume in place.
+    /// Callers must make the GL context current first (shader drop needs it).
+    pub fn unload(&mut self) {
+        self.reader = Reader::Still;
+        self.pending = None;
+        self.displayed = None;
+        self.released = true;
+    }
+    /// Reopen the source after unload() and resume at the retained position:
+    /// video seeks to the nearest keyframe at-or-before it, animations are
+    /// fast-forwarded frame by frame (bounded), stills restart trivially.
+    pub fn reload(&mut self, spec: &str, node: Option<&Path>) -> Result<()> {
+        let pos = self.clock.last_pts.unwrap_or_default();
+        let mut fresh = Self::open(spec, node)?;
+        match &mut fresh.reader {
+            Reader::Video(decoder) => {
+                fresh.pending = None;
+                decoder.seek_to(pos)?;
+                fresh.pending = fresh.reader.next()?;
+            }
+            Reader::Image(_) => {
+                let mut steps = 0;
+                while fresh.pending.as_ref().is_some_and(|s| s.pts() < pos) {
+                    steps += 1;
+                    ensure!(steps <= 1_000_000, "animation resume position too far");
+                    fresh.pending = fresh.reader.next()?;
+                }
+            }
+            _ => {}
+        }
+        fresh.clock.epoch = pos;
+        fresh.released = false;
+        *self = fresh;
+        Ok(())
     }
     pub fn deadline(&self, speed: f64) -> Result<Option<Instant>> {
         match &self.pending {

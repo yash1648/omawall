@@ -298,3 +298,48 @@ fn fullscreen_stops_and_resumes_animation() {
     worker.join().unwrap();
     s.ok(&["stop"]);
 }
+
+#[test]
+#[ignore = "requires Sway, swaymsg and Mesa software EGL"]
+fn idle_release_and_resume() {
+    let s = Session::new();
+    {
+        let file = fs::File::create(s.root.join("a.gif")).unwrap();
+        let mut encoder = image::codecs::gif::GifEncoder::new(file);
+        for c in [80, 160] {
+            let img = image::RgbaImage::from_pixel(20, 20, image::Rgba([c, c, c, 255]));
+            encoder
+                .encode_frame(image::Frame::from_parts(
+                    img,
+                    0,
+                    0,
+                    image::Delay::from_numer_denom_ms(50, 1),
+                ))
+                .unwrap();
+        }
+    }
+    let config = s.root.join(".config/omawall/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "idle_release_secs = 1\nwallpaper = '~/a.gif'\n").unwrap();
+    s.ok(&["start"]);
+    let frames = || {
+        s.ok(&["status"])
+            .split("frames=")
+            .nth(1)
+            .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+            .unwrap_or_default()
+    };
+    wait("playing", || frames() > 3);
+    s.ok(&["pause"]);
+    wait("idle released", || {
+        s.ok(&["status"]).contains("released=true")
+    });
+    let stopped = frames();
+    sleep(Duration::from_millis(300));
+    assert_eq!(frames(), stopped);
+    s.ok(&["resume"]);
+    wait("resumed after release", || {
+        frames() > stopped && !s.ok(&["status"]).contains("released=true")
+    });
+    s.ok(&["stop"]);
+}

@@ -122,9 +122,25 @@ impl Renderer {
             this.uniforms = ["layoutId", "conversion", "offset", "scale"]
                 .map(|name| g.get_uniform_location(program, name));
             g.pixel_store_i32(gl::UNPACK_ALIGNMENT, 1);
+            this.ensure_textures()?;
+            this.check()?;
+            Ok(this)
+        }
+    }
+
+    /// Create the three plane textures if release() dropped them.
+    /// The owning context must be current.
+    fn ensure_textures(&mut self) -> Result<()> {
+        if !self.textures.is_empty() {
+            return Ok(());
+        }
+        // SAFETY: current context owns the program and texture names.
+        unsafe {
+            let g = &self.gl;
+            g.use_program(Some(self.program));
             for (i, name) in ["plane0", "plane1", "plane2"].iter().enumerate() {
                 let tex = g.create_texture().map_err(|e| anyhow!(e))?;
-                this.textures.push(tex);
+                self.textures.push(tex);
                 g.active_texture(gl::TEXTURE0 + i as u32);
                 g.bind_texture(gl::TEXTURE_2D, Some(tex));
                 for (param, value) in [
@@ -135,11 +151,29 @@ impl Renderer {
                 ] {
                     g.tex_parameter_i32(gl::TEXTURE_2D, param, value as i32);
                 }
-                g.uniform_1_i32(g.get_uniform_location(program, name).as_ref(), i as i32);
+                g.uniform_1_i32(
+                    g.get_uniform_location(self.program, name).as_ref(),
+                    i as i32,
+                );
             }
-            this.check()?;
-            Ok(this)
         }
+        self.storage = Default::default();
+        self.check()
+    }
+
+    /// Delete all plane textures and forget their storage, for idle release.
+    /// The next upload recreates them via ensure_textures().
+    /// The owning context must be current.
+    pub fn release(&mut self) {
+        // SAFETY: current context owns these texture names.
+        unsafe {
+            for t in self.textures.drain(..) {
+                self.gl.delete_texture(t);
+            }
+            self.gl.use_program(None);
+        }
+        self.storage = Default::default();
+        self.source = (0., 0.);
     }
 
     fn check(&self) -> Result<()> {
@@ -209,6 +243,7 @@ impl Renderer {
     }
 
     pub fn upload_image(&mut self, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
+        self.ensure_textures()?;
         self.bind();
         let (w, h) = (i32::try_from(w)?, i32::try_from(h)?);
         ensure!(
@@ -227,6 +262,7 @@ impl Renderer {
     /// Accepts live, decoder-owned AVFrames with their backing buffers attached.
     #[allow(non_upper_case_globals)]
     pub fn upload_video(&mut self, f: &AVFrame) -> Result<()> {
+        self.ensure_textures()?;
         self.bind();
         let (w, h) = (f.width, f.height);
         ensure!(
@@ -310,6 +346,11 @@ impl Renderer {
     }
 
     pub fn draw(&mut self, width: u32, height: u32, scaling: &str) -> Result<()> {
+        if self.textures.is_empty() {
+            // Idle-released: nothing to draw until the next upload recreates
+            // textures. The engine reloads sources before presenting again.
+            return Ok(());
+        }
         self.bind();
         let (x, y) = scale(self.source, width, height, scaling)?;
         let g = &self.gl;
