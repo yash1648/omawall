@@ -1,113 +1,133 @@
 <div align="center">
 
-# 🖼️ Omawall
+<img src="packaging/icons/omawall.svg" width="112" alt="Omawall logo" />
 
-### A native Rust live wallpaper engine for Omarchy & Hyprland
+# Omawall
 
-*Hardware-decoded video, zero-copy GPU rendering, source-true playback — no player subprocesses in sight.*
+### 🔥 Live wallpapers for Omarchy — native Rust, hardware-decoded, zero-compromise quality
 
-[![Version](https://img.shields.io/badge/version-0.1.2-blue)](#)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Rust edition 2024](https://img.shields.io/badge/rust-2024-orange)](#)
-[![Platform: Arch / Omarchy](https://img.shields.io/badge/platform-Arch%20·%20Omarchy-1793d1)](#)
-[![Status: pre-release](https://img.shields.io/badge/status-pre--release-yellow)](#-status--known-limitations)
+*Your videos at full quality. Your CPU at idle. No subprocesses, no Electron, no nonsense.*
 
-[Quick start](#-quick-start) · [Install](INSTALLATION.md) · [Configuration](#%EF%B8%8F-configuration) · [CLI](#-cli) · [Benchmarks](BENCHMARKS.md) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+[![Release](https://img.shields.io/github/v/release/yash1648/omawall?style=for-the-badge)](https://github.com/yash1648/omawall/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/yash1648/omawall/ci.yml?style=for-the-badge&label=CI)](https://github.com/yash1648/omawall/actions/workflows/ci.yml)
+[![Downloads](https://img.shields.io/github/downloads/yash1648/omawall/total?style=for-the-badge)](https://github.com/yash1648/omawall/releases)
+[![License](https://img.shields.io/github/license/yash1648/omawall?style=for-the-badge)](LICENSE)
+[![Rust 2024](https://img.shields.io/badge/rust-2024_edition-orange?style=for-the-badge)](https://www.rust-lang.org)
+
+<br/>
+
+<img src="docs/assets/desktop.jpg" width="860" alt="Omarchy desktop with Omawall live wallpaper behind widgets" />
+
+<sub><i>Omarchy desktop handed off to Omawall — widgets, bar and notifications untouched, wallpaper rendered by the engine.</i></sub>
+
+**[Quick start](#-quick-start)** · **[Install](INSTALLATION.md)** · **[Configuration](#%EF%B8%8F-configuration)** · **[CLI](#-cli-reference)** · **[Benchmarks](BENCHMARKS.md)** · **[Architecture](ARCHITECTURE.md)**
 
 </div>
 
 ---
 
 > [!IMPORTANT]
-> **Status: tested pre-release, not a production certification.** Video, stills, animations, multi-monitor and DPMS paths are measured and working, and the live Omarchy handoff (including fullscreen suspension and crash recovery) was verified on a real session on 2026-12-18. Physical suspend and battery transitions remain unverified. Read [Omarchy handoff](#-omarchy-handoff-read-this-first) before handing over your desktop.
+> **Status: tested pre-release (`v0.1.2`), not a production certification.** Live handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session; physical suspend and battery transitions are not yet. See [Known limitations](#%EF%B8%8F-status--known-limitations).
 
-## ✨ What it does
+## ✨ Why Omawall?
 
-| | |
-|---|---|
-| 🎬 **Video** | MP4 · WebM · MKV — H.264, HEVC, VP9, AV1 with seamless looping |
-| 🖼️ **Stills** | PNG · JPEG · WebP — drawn once, then **0% CPU forever** |
-| 🎞️ **Animation** | GIF · Animated WebP — streamed frame-by-frame, never pre-decoded into RAM |
-| 🌈 **Procedural** | Gradient, particles, waves, noise + safe custom parameters *(optional feature)* |
-| ⚡ **Hardware path** | AMD VA-API → DRM PRIME → EGLImage → GLES, zero CPU-side RGBA copies |
-| 🧠 **Quality-first** | Default profile preserves original resolution, FPS and timestamps. Refresh rate is **not** treated as source FPS |
-| 🌙 **Suspension** | Pauses decode + render when the display powers off, the system suspends, or a fullscreen app fully covers an output |
-| 🪶 **Lean** | Event-driven single loop (`ppoll`), no polling, no busy-wait, no async runtime, no GUI toolkit |
+| | Omawall | mpvpaper | swww / awww | hyprpaper |
+|---|:---:|:---:|:---:|:---:|
+| 🎬 Video wallpapers (MP4/WebM/MKV) | ✅ | ✅ (via mpv) | ◐ | ❌ |
+| ⚡ Hardware decode, zero-copy GPU path | ✅ VA-API→DMA-BUF | ◐ depends on mpv config | ❌ | ❌ |
+| 🎞️ Animated GIF/WebP | ✅ streamed | ✅ | ✅ | ❌ |
+| 🖼️ Static images at 0% CPU | ✅ | ✅ | ✅ | ✅ |
+| 🦀 Written in Rust | ✅ | ❌ C | ✅ | ❌ C++ |
+| 🧩 External player process | **none** | mpv subprocess | daemon | — |
+| 🪟 Native Wayland layer-shell | ✅ | ✅ | ✅ | ✅ |
+| 🌙 Auto-suspend when hidden/off | ✅ | ❌ | ◐ | ❌ |
+| 🎛️ Quality-first defaults (no silent caps) | ✅ | — | — | — |
 
-**Never in the way:** the wallpaper is a native Wayland *background layer* — empty input region, no keyboard focus, no window, no entry in your app switcher.
+<sub><i>Comparison as of Dec 2026 from upstream docs — verify before quoting us. ❌/◐ = absent or partial at time of writing.</i></sub>
+
+### The Omawall promises
+
+- 🎬 **Full quality, always** — original resolution, source frame rate and timestamps. Your 144 Hz panel never forces a 30 FPS video to render 144 times a second. No silent downscaling, no recompression, no skipped frames in the default **Quality** profile.
+- ⚡ **Hardware where it counts** — AMD VA-API decode → DRM PRIME → EGLImage → GLES. Zero CPU-side RGBA copies on the video path; graceful software-YUV fallback.
+- 🪶 **Featherweight** — one event-driven loop (`ppoll`), no polling, no busy-wait, no async runtime, no GUI toolkit. Idle, static, paused and display-off all measure **0.00% CPU**.
+- 🌙 **It knows when to sleep** — pauses decoding *and* rendering when the display powers off, the system suspends, or a fullscreen app covers it. Releases decoder + GPU textures after 30 s paused (`idle_release_secs`) and resumes in ~100 ms at the exact position.
+- 🖥️ **Multi-monitor smart** — identical wallpapers decode **once** and fan out to every output; each output keeps its own power/pause state.
+- 🏠 **Omarchy-native** — detects the stock background owner and never paints over it; handoff is explicit, reversible, and crash-safe.
 
 ## 🚀 Quick start
 
 ```sh
-# 1 — install (pick one; details in INSTALLATION.md)
-curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash   # latest release binary, checksum-verified
-# …or build from source:
+# 1 — install (pick one — full guide in INSTALLATION.md)
+curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash
+# …or from source:
 cargo build --release --locked && packaging/install.sh
 
-# 2 — guided first run: pick a wallpaper, optionally save it as default,
-#     enable autostart, and hand off from Omarchy's stock background
+# 2 — guided first run: pick a wallpaper, set defaults, autostart, handoff
 omawall setup
 
-# 3 — check your session and watch it think
+# 3 — verify + observe
 omawall doctor
 omawall status
-omawall benchmark 10                 # live CPU / memory / GPU sample of the daemon
+omawall benchmark 10        # live CPU / memory / GPU sample of the running daemon
 ```
 
-No configuration? The engine starts idle and waits for `set`. Prefer logs? Run `omawall run` in the foreground instead of `omawall start`.
+> [!TIP]
+> No configuration? The engine starts idle and waits. Prefer logs? Run `omawall run` in the foreground instead of `omawall start`.
 
 ## 🏠 Omarchy handoff — read this first
 
-Omarchy's shell (`omarchy-background`) owns the desktop background by default. Omawall **refuses to paint over another owner** — when `status` shows `blocked_by=omarchy-background`, your media is staged, not rendered.
-
-To temporarily take over the desktop:
+Omarchy's shell (`omarchy-background`) owns the desktop by default. Omawall **refuses to paint over another owner**: when `status` shows `blocked_by=omarchy-background`, your selection is staged, not rendered.
 
 ```sh
 omawall set ~/Pictures/Wallpapers/video.mp4   # stage on every monitor first
 omawall handoff                               # suspends the stock still — ALL monitors
 omawall status                                # confirm frames are submitting
+omawall restore                               # hand the desktop back (and exit)
 ```
 
-- This calls Omarchy's own `background setSuspended true`. No stock service is stopped, no theme link is rewritten.
-- Any other background owner — including an active OWE video layer — **blocks** handoff. Never stack engines, and don't use the stock video picker while handed off.
-- Hand back with `omawall restore` (resumes the stock renderer and exits). Normal stop / SIGINT / SIGTERM also attempt restoration.
-- After a hard crash, if the stock still is missing: `omarchy-shell background setSuspended false`. (Nothing can guarantee cleanup after `SIGKILL`.)
+- This calls Omarchy's own `background setSuspended true` — no stock service is stopped, no theme link is rewritten
+- Any other owner (including an active OWE video layer) **blocks** handoff. Never stack engines; don't use the stock video picker while handed off
+- Normal stop / SIGINT / SIGTERM also attempt restoration. After a hard crash (`SIGKILL`), recover the stock still with `omarchy-shell background setSuspended false` — nothing can guarantee cleanup after SIGKILL
+- ✅ All of the above was exercised live on 2026-12-18, including screenshots — details in [BENCHMARKS.md](BENCHMARKS.md#-p0--live-omarchy-validation-2026-12-18-authorized)
 
-## 🎛️ CLI
+## 🎛️ CLI reference
 
 ```sh
-omawall set /path/to/clip.webm --monitor eDP-1   # per-monitor wallpaper
-omawall set ~/Pictures/still.png                 # global wallpaper (all monitors)
-omawall pause · resume · toggle                  # transport controls
+omawall setup                                        # guided first run (recommended)
+omawall set /path/to/clip.webm --monitor eDP-1       # per-monitor wallpaper
+omawall set ~/Pictures/still.png                     # global wallpaper
+omawall pause · resume · toggle                      # transport controls
 omawall profile quality|balanced|performance|ultra-saver|custom
-omawall set-fps 30                               # implies Custom profile
-omawall theme                                    # follow the Omarchy theme background
-omawall picker                                   # Omarchy's own background picker menu
-omawall reload                                   # re-read config.toml, keep running
-omawall benchmark 10                             # 10 s live resource sample
+omawall set-fps 30                                   # implies Custom
+omawall theme                                        # follow the Omarchy theme background
+omawall picker                                       # Omarchy's background picker
+omawall reload                                       # re-read config.toml, keep running
+omawall benchmark 10                                 # 10 s live resource sample
 omawall list-monitors · status · doctor · version
 omawall restart · stop
 ```
 
-CLI changes live in memory; `restart` reloads from disk. A `set` reply means *accepted* — check `status` for later decoder errors (`error=…` means that output stopped until the next `set`/`reload`).
+CLI changes live in memory; `restart` reloads from disk. A `set` reply means *accepted* — check `status` for later decoder errors (`error=…` parks that output until the next `set`/`reload`).
 
 <details>
-<summary><b>What the <code>status</code> fields mean</b></summary>
+<summary><b>📖 Reading <code>status</code> output</b></summary>
 
 | Field | Meaning |
 |---|---|
-| `backend` | `vaapi-dmabuf`, `software`, `image`, or `gles` |
-| `frames` | Buffers submitted for the **current** source |
+| `backend` | `vaapi-dmabuf` · `software` · `image` · `gles` |
+| `frames` | Buffers submitted for the **current** source on this output |
+| `shared=N` | Outputs sharing this decoder (identical source) |
 | `late_8ms` | Renders that started >8 ms after their PTS deadline |
 | `skipped` | Presentations omitted by an explicit FPS cap (never in Quality) |
-| `submit_us` | Mean CPU time for upload+draw+swap — excludes decode and GPU execution |
-| `presented_total` / `discarded_total` / `last_interval_us` | Wayland presentation feedback for the output's lifetime (not reset on source change) |
+| `submit_us` | Mean CPU time for upload+draw+swap (excludes decode & GPU execution) |
+| `released` | Idle-released: decoder/GPU textures dropped, position retained |
+| `presented_total` / `discarded_total` / `last_interval_us` | Wayland presentation feedback, output-lifetime totals |
 
 </details>
 
 ## ⚙️ Configuration
 
-Default path: `$XDG_CONFIG_HOME/omawall/config.toml` (usually `~/.config/omawall/config.toml`). Start from [`examples/config.toml`](examples/config.toml). Unknown keys and out-of-range values are rejected, never silently ignored.
+`$XDG_CONFIG_HOME/omawall/config.toml` · start from [`examples/config.toml`](examples/config.toml) · unknown keys and bad values are **rejected**, never ignored.
 
 ```toml
 profile = "quality"            # quality | balanced | performance | ultra-saver | custom
@@ -116,24 +136,23 @@ speed = 1.0                    # 0.1 – 4.0
 hardware_acceleration = true
 pause_on_fullscreen = true
 pause_on_battery = false
+idle_release_secs = 30         # release decoder/GPU after this long paused (0 = never)
 
 [monitors."eDP-1"]             # per-monitor override wins over the global wallpaper
 wallpaper = "~/Pictures/Wallpapers/movie.mp4"
 ```
 
-| Profile | Behavior |
+| Profile | Presentation contract |
 |---|---|
-| **Quality** *(default)* | Original resolution & frame rate, source PTS, no caps, no skips |
-| **Performance** | Source-true pacing, no caps (identical presentation contract) |
+| **Quality** *(default)* | Original resolution & FPS, source PTS, no caps, no skips |
+| **Performance** | Source-true pacing, no caps |
 | **Balanced** | Original resolution; optional configured FPS cap |
-| **Ultra Saver** | Defaults to a 15 FPS cap; pairs with `pause_on_battery` |
-| **Custom** | Full control — `set-fps` switches here automatically |
-
-Scaling, battery, suspend and fullscreen rules are documented in [ARCHITECTURE.md](ARCHITECTURE.md#resource-policy).
+| **Ultra Saver** | 15 FPS default cap; pairs with `pause_on_battery` |
+| **Custom** | Full control (`set-fps` switches here automatically) |
 
 ## 📊 Performance snapshot
 
-Measured 2026-12-18 on AMD Renoir · isolated Wayland · 1080p source — full methodology in [BENCHMARKS.md](BENCHMARKS.md):
+Measured 2026-12-18 · AMD Renoir · isolated Wayland · methodology & honesty in [BENCHMARKS.md](BENCHMARKS.md):
 
 | Workload | CPU¹ | RSS | PSS |
 |---|---:|---:|---:|
@@ -142,49 +161,54 @@ Measured 2026-12-18 on AMD Renoir · isolated Wayland · 1080p source — full m
 | 1080p60 VA-API | 6.80% | 110.9 MiB | 44.6 MiB |
 | 1080p120 VA-API | 10.60% | 110.3 MiB | 41.3 MiB |
 | 4K30 VA-API | 4.40% | 116.2 MiB | 50.0 MiB |
+| 2× 1080p30 **shared** decoder | 4.80% | 113.8 MiB | 49.2 MiB |
 | 1080p30 software | 30.80% | 150.7 MiB | 84.4 MiB |
 
-¹ *% of one logical core.* Hardware-decoded Quality runs: **zero intentional skips, zero compositor discards.** The original <2% CPU / <50 MiB RSS goals were **not** met — quality was never traded for numbers. See [BENCHMARKS.md](BENCHMARKS.md) for the honest accounting.
+¹ *% of one logical core.* Quality runs: **zero intentional skips, zero compositor discards**; 10-minute soak with zero memory drift. The original <2% CPU / <50 MiB RSS goals were **not** met — quality was never traded for numbers, and the full attribution is published.
 
-## ✅ Verify & test
+## ✅ Verify & contribute
 
 ```sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked                       # 19 unit tests
-cargo test --locked --all-features        # 21 unit tests
-cargo test --locked --test wayland -- --ignored   # private headless Sway integration
+cargo test --locked                    # 22 unit tests (24 with all features)
+cargo test --locked --all-features --test wayland -- --ignored   # private Sway suite
 ```
 
-> [!TIP]
-> Developing? Read [CONTRIBUTING.md](CONTRIBUTING.md) first — especially the desktop-safety rules.
+> [!WARNING]
+> Developing? Read [CONTRIBUTING.md](CONTRIBUTING.md) first — tests run in a **private compositor**, never against your live desktop session.
 
 ## ⚠️ Status & known limitations
 
-- **SDR only.** PQ/HLG sources are rejected — no HDR output, tone mapping, or color management pipeline yet.
-- **No automatic quality reduction.** If hardware can't sustain the source, Omawall reports it via `status` instead of silently degrading.
-- **No NVIDIA NVDEC** and no discrete-GPU probing. The integrated GPU driving the display is preferred.
-- **Shared decoding:** identical wallpapers on multiple monitors decode **once** and fan out to each output's renderer (measured: same CPU as one output, half the CPU of two separate decoders). Members resync to the live frame after their own pause — no per-output catch-up.
-- **Paused state eventually releases resources:** after `idle_release_secs` (default 30 s) of continuous pause the decoder and GPU textures are dropped and reopened on resume (~100 ms). Short pauses still resume instantly.
-- **Not yet proven live:** physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K throughput, multi-hour leak behavior. (Handoff/restore, real fullscreen pause and SIGKILL recovery *are* live-verified.)
-- Decoders run **in-process** (standard native-library risk) — use trusted local media. See [SECURITY.md](SECURITY.md).
+- **SDR only** — PQ/HLG sources are rejected; no HDR pipeline, no color management yet
+- **No automatic quality reduction** — if hardware can't sustain the source, `status` says so
+- **No NVIDIA NVDEC** and no discrete-GPU probing; the display-driving GPU is preferred
+- **No audio** — by design, wallpapers are muted
+- **Not yet proven live:** physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K throughput, multi-hour leak runs
+- Decoders run **in-process** (standard native-library risk) — use trusted media · [SECURITY.md](SECURITY.md)
 
 ## 📚 Documentation map
 
 | Doc | What it covers |
 |---|---|
-| [INSTALLATION.md](INSTALLATION.md) | Every install method, autostart, update, uninstall, troubleshooting |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Surfaces, event loop, media pipeline, color, trust model, dependencies |
-| [BENCHMARKS.md](BENCHMARKS.md) | Measured numbers, methodology, what's *not* proven |
-| [PROGRESS.md](PROGRESS.md) | Phase history, validation checkpoint, prioritized backlog, next task |
-| [CHANGELOG.md](CHANGELOG.md) | Release history |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Dev setup, safety rules, code map, Git conventions |
-| [AGENTS.md](AGENTS.md) | Persistent coding-agent instructions for continuing development |
-| [SECURITY.md](SECURITY.md) | Trust model and vulnerability reporting |
-| [docs/procedural.md](docs/procedural.md) | Optional GPU effects & the `.owshader` format |
-| [packaging/README.md](packaging/README.md) | Reversible installer / PKGBUILD specifics |
+| 📦 [INSTALLATION.md](INSTALLATION.md) | Every install method, autostart, update, uninstall, troubleshooting |
+| 🏗️ [ARCHITECTURE.md](ARCHITECTURE.md) | Surfaces, event loop, media pipeline, color, trust model, dependencies |
+| 📊 [BENCHMARKS.md](BENCHMARKS.md) | Measured numbers, methodology, what's *not* proven |
+| 📈 [PROGRESS.md](PROGRESS.md) | Development phases, validation checkpoint, backlog, next task |
+| 📜 [CHANGELOG.md](CHANGELOG.md) | Release history |
+| 🤝 [CONTRIBUTING.md](CONTRIBUTING.md) | Dev setup, desktop-safety rules, code map, Git conventions |
+| 🔒 [SECURITY.md](SECURITY.md) | Trust model and vulnerability reporting |
+| 🤖 [AGENTS.md](AGENTS.md) | Persistent instructions for coding agents continuing development |
+| 🌈 [docs/procedural.md](docs/procedural.md) | Optional GPU effects & the `.owshader` format |
+| 📦 [packaging/README.md](packaging/README.md) | Reversible installer / PKGBUILD specifics |
 
-## 📄 License
+---
 
-MIT — see [LICENSE](LICENSE).
+<div align="center">
+
+**Omawall** — *optimize the engine, not the video.* 🦀
+
+MIT licensed · Built in Rust for Omarchy & Hyprland · [Releases](https://github.com/yash1648/omawall/releases)
+
+</div>

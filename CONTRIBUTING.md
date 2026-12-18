@@ -4,6 +4,9 @@
 
 **One measurable change at a time. Quality of the image first, quality of the code always.**
 
+[![CI](https://img.shields.io/github/actions/workflow/status/yash1648/omawall/ci.yml)](https://github.com/yash1648/omawall/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/yash1648/omawall)](https://github.com/yash1648/omawall/releases/latest)
+
 [Setup](#-development-setup) · [Desktop safety](#-protect-the-users-desktop) · [Engineering rules](#-engineering-rules) · [Code map](#-code-map) · [Verify](#-build--verify) · [Performance](#-performance-work) · [Git conventions](#-git-conventions)
 
 </div>

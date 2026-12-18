@@ -99,6 +99,9 @@ Downloads the `omawall` binary and its `SHA256SUMS` from GitHub Releases, verifi
 
 ## 🔎 Verify the install
 
+> [!TIP]
+> Easiest path from here: run **`omawall setup`** — it checks your session, lets you pick a wallpaper, and walks you through defaults, autostart and the Omarchy handoff. The manual steps below show exactly what it automates.
+
 Run these **inside your graphical session** — `doctor` must connect to your Wayland compositor:
 
 ```sh
