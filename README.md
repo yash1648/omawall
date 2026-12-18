@@ -6,7 +6,7 @@
 
 *Hardware-decoded video, zero-copy GPU rendering, source-true playback — no player subprocesses in sight.*
 
-[![Version](https://img.shields.io/badge/version-0.1.1-blue)](#)
+[![Version](https://img.shields.io/badge/version-0.1.2-blue)](#)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Rust edition 2024](https://img.shields.io/badge/rust-2024-orange)](#)
 [![Platform: Arch / Omarchy](https://img.shields.io/badge/platform-Arch%20·%20Omarchy-1793d1)](#)
