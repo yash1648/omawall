@@ -39,6 +39,11 @@ pub struct Config {
     pub speed: f64,
     pub scaling: String,
     pub hardware_acceleration: bool,
+    /// Explicit NVDEC opt-in. When on (and hardware acceleration is on), the
+    /// decoder tries FFmpeg CUDA/NVDEC first and falls back to VA-API then
+    /// software. Never probed or attempted in auto/AMD mode: creating a CUDA
+    /// context is what may power on the discrete GPU.
+    pub use_nvdec: bool,
     /// Allow HDR passthrough on HDR-capable outputs; when false (or when the
     /// output/compositor cannot), HDR sources are tone-mapped to SDR.
     pub hdr_passthrough: bool,
@@ -59,6 +64,7 @@ impl Default for Config {
             speed: 1.,
             scaling: "fill".into(),
             hardware_acceleration: true,
+            use_nvdec: false,
             hdr_passthrough: true,
             pause_on_fullscreen: true,
             pause_on_battery: false,
@@ -158,6 +164,11 @@ impl Config {
         }
         Ok(())
     }
+    /// NVDEC is attempted only when the user explicitly opted in *and*
+    /// hardware acceleration is enabled. Auto mode never touches CUDA.
+    pub fn nvdec_enabled(&self) -> bool {
+        self.hardware_acceleration && self.use_nvdec
+    }
     pub fn source(&self, name: &str) -> Option<&str> {
         self.monitors
             .get(name)
@@ -180,6 +191,21 @@ impl Config {
             base
         }
     }
+}
+/// The single NVIDIA render node, if exactly one exists, discovered by
+/// reading sysfs vendor files only — the device is never opened, so this
+/// cannot power the GPU on. Used for reporting; decoding never keys off it.
+pub fn nvidia_node() -> Option<PathBuf> {
+    let entries = fs::read_dir("/sys/class/drm").ok()?;
+    let mut candidates = entries
+        .flatten()
+        .filter(|e| e.file_name().as_encoded_bytes().starts_with(b"renderD"))
+        .filter(|e| {
+            fs::read_to_string(e.path().join("device/vendor")).is_ok_and(|s| s.trim() == "0x10de")
+        })
+        .map(|e| Path::new("/dev/dri").join(e.file_name()));
+    let first = candidates.next()?;
+    candidates.next().is_none().then_some(first)
 }
 pub fn amd_node() -> Option<PathBuf> {
     let entries = fs::read_dir("/sys/class/drm").ok()?;
@@ -208,6 +234,20 @@ mod tests {
         c.profile = Profile::Adaptive;
         assert_eq!(c.cap("DP-1", true), Some(15));
         assert_eq!(c.cap("DP-1", false), Some(30));
+    }
+    #[test]
+    fn nvdec_is_opt_in_only() {
+        // Default off; requires both the explicit opt-in and hardware accel.
+        let mut c = Config::default();
+        assert!(!c.use_nvdec && !c.nvdec_enabled());
+        c.use_nvdec = true;
+        assert!(c.nvdec_enabled());
+        c.hardware_acceleration = false;
+        assert!(!c.nvdec_enabled());
+        let parsed: Config = toml::from_str("use_nvdec=true").unwrap();
+        assert!(parsed.nvdec_enabled());
+        let plain: Config = toml::from_str("profile=\"quality\"").unwrap();
+        assert!(!plain.use_nvdec && !plain.nvdec_enabled());
     }
     #[test]
     fn invalid_settings() {

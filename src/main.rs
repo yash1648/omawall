@@ -337,6 +337,15 @@ fn main() -> Result<()> {
             println!("layer-shell: available, outputs={}", d.outputs.len());
             println!("{}", d.cm_summary());
             println!(
+                "nvidia: {:?} nvdec={}",
+                config::nvidia_node(),
+                if c.nvdec_enabled() {
+                    "on (opt-in)"
+                } else {
+                    "off"
+                }
+            );
+            println!(
                 "active background: {:?}",
                 policy::Policy::new().background_owner()?
             );

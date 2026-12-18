@@ -103,7 +103,7 @@ pub struct Playback {
     pub skipped: u64,
 }
 impl Playback {
-    pub fn open(spec: &str, node: Option<&Path>) -> Result<Self> {
+    pub fn open(spec: &str, node: Option<&Path>, nvdec: bool) -> Result<Self> {
         let path = Path::new(spec);
         let ext = path
             .extension()
@@ -115,8 +115,10 @@ impl Playback {
                 (Reader::Image(Images::open(path)?), "image")
             }
             "mp4" | "mkv" | "webm" | "m4v" => {
-                let decoder = Decoder::open(path, node)?;
-                let name = if decoder.hardware() {
+                let decoder = Decoder::open(path, node, nvdec)?;
+                let name = if decoder.nvdec() {
+                    "nvdec"
+                } else if decoder.hardware() {
                     "vaapi-dmabuf"
                 } else {
                     "software"
@@ -191,9 +193,9 @@ impl Playback {
     /// Reopen the source after unload() and resume at the retained position:
     /// video seeks to the nearest keyframe at-or-before it, animations are
     /// fast-forwarded frame by frame (bounded), stills restart trivially.
-    pub fn reload(&mut self, spec: &str, node: Option<&Path>) -> Result<()> {
+    pub fn reload(&mut self, spec: &str, node: Option<&Path>, nvdec: bool) -> Result<()> {
         let pos = self.clock.last_pts.unwrap_or_default();
-        let mut fresh = Self::open(spec, node)?;
+        let mut fresh = Self::open(spec, node, nvdec)?;
         match &mut fresh.reader {
             Reader::Video(decoder) => {
                 fresh.pending = None;

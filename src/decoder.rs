@@ -14,6 +14,7 @@ const EOF: i32 = -i32::from_le_bytes(*b"EOF ");
 const NO_PTS: i64 = i64::MIN;
 const MAX_PIXELS: i64 = 8192 * 4320;
 const VAAPI: AVPixelFormat = AVPixelFormat_AV_PIX_FMT_VAAPI;
+const CUDA: AVPixelFormat = AVPixelFormat_AV_PIX_FMT_CUDA;
 
 fn check(code: i32, operation: &str) -> Result<()> {
     if code < 0 {
@@ -70,6 +71,35 @@ impl Frame {
         mapped.pts = self.pts;
         Ok(mapped)
     }
+
+    /// Download an NVDEC (CUDA) hardware frame to system memory. The format
+    /// becomes the hwframes context's software format (NV12/P010), which the
+    /// existing software upload path already handles. No zero-copy claim:
+    /// this is a GPU->system copy, still offloading decode from the CPU.
+    fn download_cuda(self) -> Result<Self> {
+        ensure!(self.raw().format == CUDA, "decoder did not select CUDA");
+        let mut copy = Self::new()?;
+        // SAFETY: the destination is empty. Transfer allocates its planes
+        // and copies its format/dimensions; copy_props then carries the
+        // color metadata and timestamps over.
+        unsafe {
+            check(
+                av_hwframe_transfer_data(copy.ptr, self.ptr, 0),
+                "downloading CUDA frame to system memory",
+            )?;
+            let (format, width, height) =
+                ((*copy.ptr).format, (*copy.ptr).width, (*copy.ptr).height);
+            check(
+                av_frame_copy_props(copy.ptr, self.ptr),
+                "copying video metadata",
+            )?;
+            (*copy.ptr).format = format;
+            (*copy.ptr).width = width;
+            (*copy.ptr).height = height;
+        }
+        copy.pts = self.pts;
+        Ok(copy)
+    }
 }
 
 impl Drop for Frame {
@@ -88,6 +118,22 @@ unsafe extern "C" fn choose_vaapi(
         while *formats != AVPixelFormat_AV_PIX_FMT_NONE {
             if *formats == VAAPI {
                 return VAAPI;
+            }
+            formats = formats.add(1);
+        }
+    }
+    AVPixelFormat_AV_PIX_FMT_NONE
+}
+
+unsafe extern "C" fn choose_cuda(
+    _: *mut AVCodecContext,
+    mut formats: *const AVPixelFormat,
+) -> AVPixelFormat {
+    // SAFETY: get_format receives an AV_PIX_FMT_NONE-terminated list from libavcodec.
+    unsafe {
+        while *formats != AVPixelFormat_AV_PIX_FMT_NONE {
+            if *formats == CUDA {
+                return CUDA;
             }
             formats = formats.add(1);
         }
@@ -187,6 +233,15 @@ pub struct Decoder {
     timeline: Timeline,
     first: Option<Frame>,
     hardware: bool,
+    /// True once a CUDA/NVDEC frame was actually produced and downloaded.
+    nvdec_active: bool,
+}
+
+/// Which hardware path (if any) an init attempt should configure.
+enum HwInit<'a> {
+    None,
+    Vaapi(&'a Path),
+    Cuda,
 }
 
 impl Drop for Decoder {
@@ -203,7 +258,7 @@ impl Drop for Decoder {
 }
 
 impl Decoder {
-    pub fn open(path: &Path, device: Option<&Path>) -> Result<Self> {
+    pub fn open(path: &Path, device: Option<&Path>, nvdec: bool) -> Result<Self> {
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
@@ -214,16 +269,25 @@ impl Decoder {
             info.is_file() && (1..=32_u64 << 30).contains(&info.len()),
             "expected a nonempty local video up to 32 GiB"
         );
+        // Explicit opt-in only: this is the one place a CUDA context may be
+        // created (which can power on the discrete GPU). Auto/AMD mode never
+        // reaches it. Any failure falls back through VA-API to software.
+        if nvdec {
+            match Self::init(&file, HwInit::Cuda) {
+                Ok(decoder) => return Ok(decoder),
+                Err(err) => eprintln!("NVDEC: {err:#}; retrying without NVDEC"),
+            }
+        }
         if let Some(node) = device {
-            match Self::init(&file, Some(node)) {
+            match Self::init(&file, HwInit::Vaapi(node)) {
                 Ok(decoder) => return Ok(decoder),
                 Err(err) => eprintln!("VAAPI {}: {err:#}; retrying in software", node.display()),
             }
         }
-        Self::init(&file, None)
+        Self::init(&file, HwInit::None)
     }
 
-    fn init(file: &File, device: Option<&Path>) -> Result<Self> {
+    fn init(file: &File, hw: HwInit<'_>) -> Result<Self> {
         let url = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
         let mut d = Self {
             format: null_mut(),
@@ -235,7 +299,8 @@ impl Decoder {
             nominal: Duration::from_secs_f64(1.0 / 30.0),
             timeline: Timeline::default(),
             first: None,
-            hardware: device.is_some(),
+            hardware: !matches!(&hw, HwInit::None),
+            nvdec_active: false,
         };
         // SAFETY: the fd remains live until avio_open acquires its own handle.
         // Each successful allocation goes directly into d for cleanup on error.
@@ -296,19 +361,37 @@ impl Decoder {
             (*d.codec).pkt_timebase = tb;
             (*d.codec).max_pixels = MAX_PIXELS;
             (*d.codec).thread_count = if d.hardware { 1 } else { 4 };
-            if let Some(node) = device {
-                let name = CString::new(node.as_os_str().as_encoded_bytes())?;
-                check(
-                    av_hwdevice_ctx_create(
-                        &mut (*d.codec).hw_device_ctx,
-                        AVHWDeviceType_AV_HWDEVICE_TYPE_VAAPI,
-                        name.as_ptr(),
-                        null_mut(),
-                        0,
-                    ),
-                    "opening VAAPI node",
-                )?;
-                (*d.codec).get_format = Some(choose_vaapi);
+            match hw {
+                HwInit::Vaapi(node) => {
+                    let name = CString::new(node.as_os_str().as_encoded_bytes())?;
+                    check(
+                        av_hwdevice_ctx_create(
+                            &mut (*d.codec).hw_device_ctx,
+                            AVHWDeviceType_AV_HWDEVICE_TYPE_VAAPI,
+                            name.as_ptr(),
+                            null_mut(),
+                            0,
+                        ),
+                        "opening VAAPI node",
+                    )?;
+                    (*d.codec).get_format = Some(choose_vaapi);
+                }
+                HwInit::Cuda => {
+                    // Null device = FFmpeg's default CUDA device. This call
+                    // is only reached on explicit user opt-in.
+                    check(
+                        av_hwdevice_ctx_create(
+                            &mut (*d.codec).hw_device_ctx,
+                            AVHWDeviceType_AV_HWDEVICE_TYPE_CUDA,
+                            null(),
+                            null_mut(),
+                            0,
+                        ),
+                        "opening CUDA device for NVDEC",
+                    )?;
+                    (*d.codec).get_format = Some(choose_cuda);
+                }
+                HwInit::None => {}
             }
             check(
                 avcodec_open2(d.codec, decoder, null_mut()),
@@ -322,6 +405,10 @@ impl Decoder {
 
     pub fn hardware(&self) -> bool {
         self.hardware
+    }
+    /// True when NVDEC actually produced (and downloaded) frames.
+    pub fn nvdec(&self) -> bool {
+        self.nvdec_active
     }
 
     /// Seek near `pos` (keyframe at or before it) and rebase the timeline so
@@ -416,7 +503,16 @@ impl Decoder {
                 self.timeline
                     .stamp(pts, raw.duration, (*self.codec).pkt_timebase, self.nominal)?;
         }
-        if self.hardware {
+        if frame.raw().format == CUDA {
+            self.nvdec_active = true;
+            let frame = frame.download_cuda()?;
+            ensure!(
+                supported(frame.raw().format),
+                "unsupported NVDEC download format {}",
+                frame.raw().format
+            );
+            Ok(frame)
+        } else if self.hardware {
             frame.map_prime()
         } else {
             ensure!(
@@ -463,7 +559,7 @@ mod tests {
 
     #[test]
     fn refuses_non_regular_input_and_rgb() {
-        assert!(Decoder::open(Path::new("/dev/null"), None).is_err());
+        assert!(Decoder::open(Path::new("/dev/null"), None, false).is_err());
         assert!(!supported(AVPixelFormat_AV_PIX_FMT_RGB24));
         assert!(supported(AVPixelFormat_AV_PIX_FMT_P010LE));
     }
