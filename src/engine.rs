@@ -1,6 +1,6 @@
 use crate::{
     config::{self, Config, Profile},
-    display::Display,
+    display::{Display, HdrKind},
     egl::{Context, Window},
     ipc::Server,
     playback::Playback,
@@ -134,14 +134,22 @@ impl Screen {
     }
 }
 struct Session {
-    screens: HashMap<u32, Screen>,
     groups: HashMap<GroupKey, Group>,
+    screens: HashMap<u32, Screen>,
     context: Option<Rc<Context>>,
     display: Display,
     policy: Policy,
     node: Option<PathBuf>,
     errors: HashMap<u32, String>,
     owner: Option<String>,
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(screen) = self.screens.values().next() {
+            let _ = screen.window.bind();
+        }
+        self.groups.clear();
+    }
 }
 struct Settings {
     config: Config,
@@ -209,16 +217,21 @@ impl Session {
         if self.owner.is_some() && !s.handoff {
             return Ok(None);
         }
-        self.screens
-            .retain(|id, _| self.display.outputs.iter().any(|o| o.id == *id));
-        self.errors
-            .retain(|id, _| self.display.outputs.iter().any(|o| o.id == *id));
-        let referenced: HashSet<&GroupKey> = self
+        let live_ids: HashSet<u32> = self.display.outputs.iter().map(|o| o.id).collect();
+        let referenced: HashSet<GroupKey> = self
             .screens
-            .values()
-            .filter_map(|s| s.group.as_ref())
+            .iter()
+            .filter(|(id, _)| live_ids.contains(id))
+            .filter_map(|(_, s)| s.group.clone())
             .collect();
-        self.groups.retain(|k, _| referenced.contains(k));
+        if self.groups.keys().any(|k| !referenced.contains(k)) {
+            if let Some(screen) = self.screens.values().next() {
+                let _ = screen.window.bind();
+            }
+            self.groups.retain(|k, _| referenced.contains(k));
+        }
+        self.screens.retain(|id, _| live_ids.contains(id));
+        self.errors.retain(|id, _| live_ids.contains(id));
         let mut next: Option<Instant> = None;
         for i in 0..self.display.outputs.len() {
             let o = &self.display.outputs[i];
@@ -229,7 +242,14 @@ impl Session {
             }
             let c = &s.config;
             let Some(path) = c.source(&o.name) else {
-                if self.screens.remove(&id).is_some() {
+                if let Some(screen) = self.screens.remove(&id) {
+                    if let Some(key) = &screen.group
+                        && !self.screens.values().any(|s| s.group.as_ref() == Some(key))
+                    {
+                        let _ = screen.window.bind();
+                        self.groups.remove(key);
+                    }
+                    drop(screen);
                     self.display.unmap(id);
                 }
                 continue;
@@ -347,12 +367,17 @@ impl Session {
                     .iter()
                     .any(|o| s.config.source(&o.name).is_none()))
         {
+            if let Some(screen) = self.screens.values().next() {
+                let _ = screen.window.bind();
+            }
+            self.groups.clear();
             for (id, screen) in self.screens.drain() {
                 drop(screen);
                 self.display.unmap(id);
             }
-            self.groups.clear();
             self.display.flush()?;
+            s.handoff_live
+                .store(false, std::sync::atomic::Ordering::SeqCst);
             shell(false)?;
             s.handoff = false;
         }
@@ -446,12 +471,13 @@ impl Session {
         }
         // Point the surface color description at the source's transfer (HDR
         // passthrough) only when the output/compositor/buffers can carry it;
-        // otherwise the shader tone-maps. Retried while descriptions settle.
-        let want = media.transfer();
-        let passthrough = want.is_some()
-            && c.hdr_passthrough
-            && screen.renderer.ten_bit()
-            && self.display.surface_hdr(id, want);
+        // otherwise unset it so the compositor does not interpret SDR as HDR.
+        let target = hdr_target(
+            media.transfer(),
+            c.hdr_passthrough,
+            screen.renderer.ten_bit(),
+        );
+        let passthrough = self.display.surface_hdr(id, target) && target.is_some();
         screen.renderer.set_hdr_passthrough(passthrough);
         let due = media.deadline(c.speed)?;
         let advance = due.is_some_and(|t| t <= Instant::now());
@@ -494,8 +520,8 @@ impl Session {
             group.presented.insert(id, media.generation());
             screen.presented_gen = media.generation();
         }
-        if advance {
-            if c.profile == Profile::Adaptive {
+        if advance || fell_back {
+            if advance && c.profile == Profile::Adaptive {
                 group.adaptive.observe_total(media.late);
             }
             let effective = if c.profile == Profile::Adaptive {
@@ -757,6 +783,10 @@ fn signals() -> Result<std::os::fd::OwnedFd> {
         Ok(std::os::fd::OwnedFd::from_raw_fd(fd))
     }
 }
+fn hdr_target(want: Option<HdrKind>, passthrough: bool, ten_bit: bool) -> Option<HdrKind> {
+    (passthrough && ten_bit).then_some(want).flatten()
+}
+
 /// Startup auto-handoff fires only with remembered consent, the stock
 /// background as sole owner, and a source configured on every output.
 fn should_auto_handoff(auto: bool, owner: Option<&str>, all_sourced: bool) -> bool {
@@ -814,7 +844,9 @@ pub fn run() -> Result<()> {
                     settings
                         .handoff_live
                         .store(false, std::sync::atomic::Ordering::SeqCst);
-                    shell(false)?;
+                    if let Err(e) = shell(false) {
+                        eprintln!("restore: {e}");
+                    }
                     settings.handoff = false;
                 }
                 loop {
@@ -825,6 +857,7 @@ pub fn run() -> Result<()> {
                     }
                     if let Ok(new) = Session::connect() {
                         session = new;
+                        try_auto_handoff(&session, &mut settings);
                         break;
                     }
                 }
@@ -878,6 +911,18 @@ mod tests {
             }
             a.observe_total(total);
         }
+    }
+
+    #[test]
+    fn hdr_target_clears_when_sdr_or_disabled() {
+        assert_eq!(hdr_target(Some(HdrKind::Pq), true, true), Some(HdrKind::Pq));
+        assert_eq!(
+            hdr_target(Some(HdrKind::Hlg), true, true),
+            Some(HdrKind::Hlg)
+        );
+        assert_eq!(hdr_target(None, true, true), None);
+        assert_eq!(hdr_target(Some(HdrKind::Pq), false, true), None);
+        assert_eq!(hdr_target(Some(HdrKind::Pq), true, false), None);
     }
 
     #[test]

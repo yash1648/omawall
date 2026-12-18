@@ -399,7 +399,9 @@ impl State {
         let cm_output = self.cm.as_ref().map(|c| c.get_output(&output, qh, id));
         let cm_info = cm_output.as_ref().map(|co| {
             let d = co.get_image_description(qh, DescUser::Output);
-            d.get_information(qh, id)
+            let info = d.get_information(qh, id);
+            d.destroy();
+            info
         });
         surface.commit();
         self.outputs.push(Output {
@@ -526,6 +528,10 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     }
 }
 
+fn mode_size(width: i32, height: i32) -> (u32, u32) {
+    (width.max(0) as u32, height.max(0) as u32)
+}
+
 impl Dispatch<wl_output::WlOutput, u32> for State {
     fn event(
         state: &mut Self,
@@ -548,7 +554,7 @@ impl Dispatch<wl_output::WlOutput, u32> for State {
                 width,
                 height,
                 ..
-            } if flags.contains(wl_output::Mode::Current) => o.mode = (width as u32, height as u32),
+            } if flags.contains(wl_output::Mode::Current) => o.mode = mode_size(width, height),
             wl_output::Event::Scale { factor } => o.integer_scale = factor.max(1) as u32,
             wl_output::Event::Done => o.resize(),
             _ => {}
@@ -748,9 +754,13 @@ impl Dispatch<cmout::WpColorManagementOutputV1, u32> for State {
             && let Some(o) = state.find(*id)
         {
             o.cm_info = None;
+            o.out_tf = None;
+            o.out_target_max = None;
+            o.out_lum_max = None;
             if let Some(co) = &o.cm_output {
                 let d = co.get_image_description(qh, DescUser::Output);
                 o.cm_info = Some(d.get_information(qh, *id));
+                d.destroy();
             }
         }
     }
@@ -795,4 +805,11 @@ fn scaled_sizes_preserve_native_edges() {
     assert_eq!(pixels(1706, 180, 2560), 2560);
     assert_eq!(pixels(721, 180, 0), 1082);
     assert_eq!(pixels(0, 120, 1080), 1080);
+}
+
+#[test]
+fn mode_clamps_negative_dimensions() {
+    assert_eq!(mode_size(1920, 1080), (1920, 1080));
+    assert_eq!(mode_size(-1, -100), (0, 0));
+    assert_eq!(mode_size(0, 720), (0, 720));
 }

@@ -84,6 +84,13 @@ pub fn plan(chunk_pts: Duration, chunk_dur: Duration, position: Duration) -> Pla
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum WaitEvent {
+    Stop,
+    PauseFlush,
+    Chunk(Duration, Duration, Duration),
+}
+
 struct Inner {
     queue: VecDeque<Chunk>,
     bytes: usize,
@@ -160,17 +167,21 @@ impl Shared {
             "on"
         }
     }
-    fn wait_head(&self) -> Option<(Duration, Duration, Duration)> {
-        // Returns (chunk_pts, chunk_dur, position) or None on shutdown.
+    fn wait_event(&self, was_paused: bool) -> WaitEvent {
+        // Returns PauseFlush on transition into pause, Chunk when unpaused with
+        // queued audio, or Stop on shutdown/failure.
         let mut g = self.inner.lock().unwrap();
         loop {
             if g.shutdown || g.failed {
-                return None;
+                return WaitEvent::Stop;
+            }
+            if g.paused && !was_paused {
+                return WaitEvent::PauseFlush;
             }
             if !g.paused
                 && let Some(c) = g.queue.front()
             {
-                return Some((c.pts, c.duration(), g.position));
+                return WaitEvent::Chunk(c.pts, c.duration(), g.position);
             }
             g = self.cv.wait(g).unwrap();
         }
@@ -190,9 +201,6 @@ impl Shared {
             .queue
             .front()
             .map(|c| c.data.clone())
-    }
-    fn paused(&self) -> bool {
-        self.inner.lock().unwrap().paused
     }
 }
 
@@ -227,17 +235,21 @@ fn run(shared: Arc<Shared>) {
     }
     let mut was_paused = false;
     'outer: loop {
-        let paused = shared.paused();
-        if paused && !was_paused {
-            // Discard whatever the server still holds so pause is prompt.
-            // SAFETY: stream is live and exclusively owned by this thread.
-            unsafe {
-                pa_simple_flush(stream, std::ptr::null_mut());
+        let (pts, dur, position) = match shared.wait_event(was_paused) {
+            WaitEvent::Stop => break,
+            WaitEvent::PauseFlush => {
+                was_paused = true;
+                // Discard whatever the server still holds so pause is prompt.
+                // SAFETY: stream is live and exclusively owned by this thread.
+                unsafe {
+                    pa_simple_flush(stream, std::ptr::null_mut());
+                }
+                continue;
             }
-        }
-        was_paused = paused;
-        let Some((pts, dur, position)) = shared.wait_head() else {
-            break;
+            WaitEvent::Chunk(pts, dur, position) => {
+                was_paused = false;
+                (pts, dur, position)
+            }
         };
         match plan(pts, dur, position) {
             Plan::Drop => shared.pop(),
@@ -349,5 +361,20 @@ mod tests {
             data: vec![0u8; BYTES_PER_SEC],
         };
         assert_eq!(c.duration(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn wait_event_flushes_on_pause_and_stops() {
+        let s = Shared::new();
+        s.set_paused(true);
+        assert_eq!(s.wait_event(false), WaitEvent::PauseFlush);
+        s.set_paused(false);
+        s.push(Chunk {
+            pts: ms(10),
+            data: vec![0u8; BYTES_PER_SEC / 10],
+        });
+        assert_eq!(s.wait_event(true), WaitEvent::Chunk(ms(10), ms(100), ms(0)));
+        s.stop();
+        assert_eq!(s.wait_event(false), WaitEvent::Stop);
     }
 }

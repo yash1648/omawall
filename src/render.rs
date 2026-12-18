@@ -117,13 +117,21 @@ fn conversion(
 }
 
 impl Renderer {
+    fn texture_for_plane(&self, i: usize, fallback: gl::Texture) -> gl::Texture {
+        self.bound_images
+            .get(i)
+            .and_then(|bound| *bound)
+            .and_then(|key| self.cached_images.get(i)?.iter().find(|e| e.key == key))
+            .map_or(fallback, |e| e.texture)
+    }
     fn bind(&self) {
         // SAFETY: several outputs can take turns using one current context.
         unsafe {
             self.gl.use_program(Some(self.program));
             for (i, &t) in self.textures.iter().enumerate() {
                 self.gl.active_texture(gl::TEXTURE0 + i as u32);
-                self.gl.bind_texture(gl::TEXTURE_2D, Some(t));
+                self.gl
+                    .bind_texture(gl::TEXTURE_2D, Some(self.texture_for_plane(i, t)));
             }
         }
     }
@@ -643,7 +651,13 @@ impl Renderer {
                             "DMA-BUF plane {i} import: EGL {:#x}",
                             eglGetError()
                         );
-                        let texture = self.gl.create_texture().map_err(|e| anyhow!(e))?;
+                        let texture = match self.gl.create_texture() {
+                            Ok(t) => t,
+                            Err(e) => {
+                                eglDestroyImage(display, image);
+                                bail!("{e}");
+                            }
+                        };
                         self.gl.active_texture(gl::TEXTURE0 + i as u32);
                         self.gl.bind_texture(gl::TEXTURE_2D, Some(texture));
                         for (param, value) in [

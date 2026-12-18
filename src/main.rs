@@ -95,41 +95,12 @@ fn confirm(prompt: &str, default_yes: bool) -> bool {
 /// Keys inside `[section]` tables are left untouched.
 fn set_default_in_text(text: &str, path: &str) -> String {
     let escaped = path.replace('\\', "\\\\").replace('"', "\\\"");
-    let line = format!("wallpaper = \"{escaped}\"");
-    let mut done = false;
-    let mut out: Vec<String> = Vec::new();
-    for l in text.lines() {
-        let is_section = l.trim_start().starts_with('[');
-        if !done && !is_section && l.split('=').next().is_some_and(|k| k.trim() == "wallpaper") {
-            out.push(line.clone());
-            done = true;
-        } else {
-            out.push(l.to_string());
-        }
-        if is_section {
-            done = true;
-        }
-    }
-    if !done {
-        out.push(line);
-    }
-    let mut joined = out.join("\n");
-    if !joined.is_empty() {
-        joined.push('\n');
-    }
-    joined
+    config::set_key_in_text(text, "wallpaper", format!("wallpaper = \"{escaped}\""))
 }
 
 fn save_default_wallpaper(path: &str) -> Result<PathBuf> {
     let loc = config::location()?;
-    if let Some(parent) = loc.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let text = std::fs::read_to_string(&loc).unwrap_or_default();
-    let updated = set_default_in_text(&text, path);
-    let tmp = loc.with_extension("toml.tmp");
-    std::fs::write(&tmp, updated)?;
-    std::fs::rename(&tmp, &loc)?;
+    config::update_config_file_at(&loc, |text| set_default_in_text(text, path))?;
     Ok(loc)
 }
 
@@ -283,6 +254,16 @@ fn autostart_cmd(args: &[String]) -> Result<String> {
     }
 }
 
+fn pick_from<'a>(found: &'a [PathBuf], pick: &str) -> Result<&'a PathBuf> {
+    if pick.eq_ignore_ascii_case("q") || pick.is_empty() {
+        anyhow::bail!("setup cancelled");
+    }
+    let n: usize = pick.parse().context("not a number")?;
+    n.checked_sub(1)
+        .and_then(|idx| found.get(idx))
+        .with_context(|| format!("no wallpaper #{n}"))
+}
+
 /// First-run onboarding: pick a wallpaper, start the engine if needed,
 /// optionally save it as the default, enable autostart, and (only on
 /// request) hand off from Omarchy's stock background.
@@ -340,14 +321,7 @@ fn setup(args: &[String]) -> Result<()> {
                 println!("  …and {} more (use --wallpaper PATH)", found.len() - 50);
             }
             let pick = prompt_line("Pick a number [q to quit]: ").context("setup cancelled")?;
-            if pick.eq_ignore_ascii_case("q") || pick.is_empty() {
-                anyhow::bail!("setup cancelled");
-            }
-            let n: usize = pick.parse().context("not a number")?;
-            found
-                .get(n - 1)
-                .with_context(|| format!("no wallpaper #{n}"))?
-                .clone()
+            pick_from(&found, &pick)?.clone()
         } else {
             anyhow::bail!(
                 "not a terminal: pass --wallpaper PATH ({} candidates found)",
@@ -623,6 +597,24 @@ mod tests {
         assert!(out.contains("wallpaper = \"/new/clip.mp4\""));
         assert!(out.contains("[monitors.\"DP-1\"]\nwallpaper = \"/other.mp4\""));
         assert_eq!(out.matches("/new/clip.mp4").count(), 1);
+    }
+
+    #[test]
+    fn default_wallpaper_inserts_before_section_when_absent() {
+        let text = "speed = 1.0\n\n[monitors.\"DP-1\"]\nmax_fps = 30\n";
+        let out = set_default_in_text(text, "/new/clip.mp4");
+        let top = out.split("[monitors").next().unwrap();
+        assert!(top.contains("wallpaper = \"/new/clip.mp4\""), "{out}");
+        assert!(out.contains("[monitors.\"DP-1\"]\nmax_fps = 30\n"), "{out}");
+    }
+
+    #[test]
+    fn pick_from_rejects_zero_without_underflow() {
+        let found = vec![PathBuf::from("/a.mp4")];
+        assert!(pick_from(&found, "0").is_err());
+        assert!(pick_from(&found, "2").is_err());
+        assert!(pick_from(&found, "q").is_err());
+        assert_eq!(pick_from(&found, "1").unwrap(), Path::new("/a.mp4"));
     }
 
     #[test]
