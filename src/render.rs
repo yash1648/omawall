@@ -7,6 +7,22 @@ use std::ptr;
 
 // Raw upload avoids constructing &[u8] over uninitialized FFmpeg row padding.
 type SubImage = unsafe extern "C" fn(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void);
+type ImageTarget = unsafe extern "C" fn(u32, *mut c_void);
+
+/// Identity of one imported plane: dma-buf (dev, inode) plus shape params.
+/// The cache holds a dup'd fd per entry, which keeps the inode allocated,
+/// so a key can never alias a different buffer while cached.
+type PlaneKey = (u64, u64, isize, isize, u32, u64, i32, i32);
+struct PlaneImage {
+    key: PlaneKey,
+    image: *mut c_void,
+    fd: i32,
+    /// Texture targeted from `image` once at creation; steady-state frames
+    /// only bind it instead of re-targeting (which recreates driver
+    /// resources per frame in Mesa).
+    texture: gl::Texture,
+}
+const MAX_CACHED_IMAGES: usize = 16;
 
 pub struct Renderer {
     gl: gl::Context,
@@ -23,6 +39,14 @@ pub struct Renderer {
     /// What the last upload did, for `status`: sdr | pq-tonemapped |
     /// hlg-tonemapped | pq-passthrough | hlg-passthrough.
     pub transfer: &'static str,
+    image_target: Option<ImageTarget>,
+    cached_images: [Vec<PlaneImage>; 2],
+    // Indexed by plane (0..=2): plane() software uploads invalidate their
+    // slot; only planes 0-1 ever carry dmabuf cache entries.
+    bound_images: [Option<PlaneKey>; 3],
+    ext_dma_buf: Option<bool>,
+    ext_modifiers: Option<bool>,
+    gl_image_ext: Option<bool>,
 }
 
 /// Classify a frame transfer characteristic. PQ/HLG sources are HDR;
@@ -106,6 +130,13 @@ impl Renderer {
     pub fn new() -> Result<Self> {
         let sub = proc_address("glTexSubImage2D");
         ensure!(!sub.is_null(), "missing glTexSubImage2D");
+        let target_addr = proc_address("glEGLImageTargetTexture2DOES");
+        let image_target = if target_addr.is_null() {
+            None
+        } else {
+            // SAFETY: resolved from the live EGL dispatch for this symbol.
+            Some(unsafe { std::mem::transmute::<*const c_void, ImageTarget>(target_addr) })
+        };
         // SAFETY: loader and function ABI match the current GLES3 context.
         unsafe {
             let gl = gl::Context::from_loader_function(proc_address);
@@ -121,6 +152,12 @@ impl Renderer {
                 hdr_passthrough: false,
                 ten_bit: false,
                 transfer: "sdr",
+                image_target,
+                cached_images: std::array::from_fn(|_| Vec::new()),
+                bound_images: [None, None, None],
+                ext_dma_buf: None,
+                ext_modifiers: None,
+                gl_image_ext: None,
             };
             let g = &this.gl;
             for (kind, src) in [
@@ -208,6 +245,7 @@ impl Renderer {
     /// The next upload recreates them via ensure_textures().
     /// The owning context must be current.
     pub fn release(&mut self) {
+        self.clear_cached_images();
         // SAFETY: current context owns these texture names.
         unsafe {
             for t in self.textures.drain(..) {
@@ -217,6 +255,28 @@ impl Renderer {
         }
         self.storage = Default::default();
         self.source = (0., 0.);
+    }
+
+    /// Destroy cached EGLImages and close their pinned fds. Context must be
+    /// current (same contract as release()/Drop).
+    fn clear_cached_images(&mut self) {
+        if self.cached_images.iter().all(|v| v.is_empty()) {
+            return;
+        }
+        // SAFETY: current display/context; handles are owned by the cache.
+        unsafe {
+            let display = eglGetCurrentDisplay();
+            for plane in &mut self.cached_images {
+                for entry in plane.drain(..) {
+                    self.gl.delete_texture(entry.texture);
+                    if !entry.image.is_null() {
+                        eglDestroyImage(display, entry.image);
+                    }
+                    libc::close(entry.fd);
+                }
+            }
+        }
+        self.bound_images = [None, None, None];
     }
 
     fn check(&self) -> Result<()> {
@@ -282,6 +342,9 @@ impl Renderer {
             }
             g.pixel_store_i32(gl::UNPACK_ROW_LENGTH, 0);
         }
+        // Software upload overwrote this texture: any cached dmabuf binding
+        // for it is no longer what's displayed.
+        self.bound_images[i] = None;
         self.check()
     }
 
@@ -458,24 +521,36 @@ impl Renderer {
             _ => bail!("unsupported DRM layers: {:#x}, {:#x}", a.format, b.format),
         };
         let formats = if ten { [R16, GR32] } else { [R8, GR88] };
-        let target = proc_address("glEGLImageTargetTexture2DOES");
+        let gl_image_ext = *self
+            .gl_image_ext
+            .get_or_insert_with(|| self.gl.supported_extensions().contains("GL_OES_EGL_image"));
         ensure!(
-            !target.is_null() && self.gl.supported_extensions().contains("GL_OES_EGL_image"),
+            self.image_target.is_some() && gl_image_ext,
             "missing GL_OES_EGL_image"
         );
-        // SAFETY: current context supplies a live display, the extension
-        // function has the OES ABI and eglQueryString returns a C string.
+        // SAFETY: current context supplies a live display; eglQueryString
+        // returns a C string owned by the EGL library. Extension answers are
+        // cached after the first query (they cannot change for a display).
         unsafe {
             let display = eglGetCurrentDisplay();
-            let extensions = eglQueryString(display, 0x3055);
-            ensure!(!extensions.is_null(), "cannot query EGL extensions");
-            let extensions = std::ffi::CStr::from_ptr(extensions).to_str()?;
-            let has = |ext| extensions.split_ascii_whitespace().any(|s| s == ext);
+            if self.ext_dma_buf.is_none() {
+                self.ext_dma_buf = Some(false);
+                self.ext_modifiers = Some(false);
+                let extensions = eglQueryString(display, 0x3055);
+                if !extensions.is_null()
+                    && let Ok(ext) = std::ffi::CStr::from_ptr(extensions).to_str()
+                {
+                    let has = |e: &str| ext.split_ascii_whitespace().any(|s| s == e);
+                    self.ext_dma_buf = Some(has("EGL_EXT_image_dma_buf_import"));
+                    self.ext_modifiers = Some(has("EGL_EXT_image_dma_buf_import_modifiers"));
+                }
+            }
             ensure!(
-                has("EGL_EXT_image_dma_buf_import"),
+                self.ext_dma_buf == Some(true),
                 "EGL DMA-BUF import unavailable"
             );
-            let target: unsafe extern "C" fn(u32, Handle) = std::mem::transmute(target);
+            let modifiers_ok = self.ext_modifiers == Some(true);
+            let target = self.image_target.unwrap();
             for (i, (w, h)) in dims.into_iter().enumerate() {
                 let p = if d.nb_layers == 1 {
                     &a.planes[i]
@@ -515,33 +590,105 @@ impl Renderer {
                     (modifier >> 32) as isize,
                     0x3038,
                 ];
-                if modifier == 0x00ff_ffff_ffff_ffff
-                    || (modifier == 0 && !has("EGL_EXT_image_dma_buf_import_modifiers"))
-                {
+                if modifier == 0x00ff_ffff_ffff_ffff || (modifier == 0 && !modifiers_ok) {
                     attrs[12] = 0x3038;
                 } else {
-                    ensure!(
-                        has("EGL_EXT_image_dma_buf_import_modifiers"),
-                        "unsupported DRM modifier {modifier:#x}"
-                    );
+                    ensure!(modifiers_ok, "unsupported DRM modifier {modifier:#x}");
                 }
-                let image = eglCreateImage(
-                    display,
-                    ptr::null_mut(),
-                    0x3270,
-                    ptr::null_mut(),
-                    attrs.as_ptr(),
-                );
+                // Cache key: dma-buf identity via fstat (dev+inode) plus shape
+                // params, so the same underlying buffer hits across the
+                // per-frame dup'd export fds. A dup'd fd is pinned per entry
+                // (see PlaneKey) so the inode cannot be recycled under a key.
+                let mut stat = std::mem::zeroed::<libc::stat>();
                 ensure!(
-                    !image.is_null(),
-                    "DMA-BUF plane {i} import: EGL {:#x}",
-                    eglGetError()
+                    libc::fstat(obj.fd, &mut stat) == 0,
+                    "stat DMA-BUF plane {i}"
                 );
-                self.storage[i] = Default::default();
+                let key: PlaneKey = (
+                    stat.st_dev,
+                    stat.st_ino,
+                    p.pitch,
+                    p.offset,
+                    formats[i],
+                    modifier,
+                    w,
+                    h,
+                );
+                if self.bound_images[i] == Some(key)
+                    && self.cached_images[i].iter().any(|e| e.key == key)
+                {
+                    self.check()?;
+                    continue;
+                }
+                // One GL texture per cached EGLImage, targeted once at
+                // creation: steady-state frames only re-bind it (client-side
+                // state), avoiding per-frame driver resource creation in
+                // glEGLImageTargetTexture2DOES.
+                let (image, texture, cached_now) = match self.cached_images[i]
+                    .iter()
+                    .find(|e| e.key == key)
+                    .map(|e| (e.image, e.texture))
+                {
+                    Some((image, texture)) => (image, texture, true),
+                    None => {
+                        let image = eglCreateImage(
+                            display,
+                            ptr::null_mut(),
+                            0x3270,
+                            ptr::null_mut(),
+                            attrs.as_ptr(),
+                        );
+                        ensure!(
+                            !image.is_null(),
+                            "DMA-BUF plane {i} import: EGL {:#x}",
+                            eglGetError()
+                        );
+                        let texture = self.gl.create_texture().map_err(|e| anyhow!(e))?;
+                        self.gl.active_texture(gl::TEXTURE0 + i as u32);
+                        self.gl.bind_texture(gl::TEXTURE_2D, Some(texture));
+                        for (param, value) in [
+                            (gl::TEXTURE_MIN_FILTER, gl::LINEAR),
+                            (gl::TEXTURE_MAG_FILTER, gl::LINEAR),
+                            (gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE),
+                            (gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE),
+                        ] {
+                            self.gl
+                                .tex_parameter_i32(gl::TEXTURE_2D, param, value as i32);
+                        }
+                        target(gl::TEXTURE_2D, image);
+                        (image, texture, false)
+                    }
+                };
                 self.gl.active_texture(gl::TEXTURE0 + i as u32);
-                target(gl::TEXTURE_2D, image);
-                // The GL sibling retains the storage after destroying the image.
-                eglDestroyImage(display, image);
+                self.gl.bind_texture(gl::TEXTURE_2D, Some(texture));
+                if cached_now {
+                    self.bound_images[i] = Some(key);
+                } else {
+                    let owned = libc::dup(obj.fd);
+                    if owned >= 0 {
+                        self.cached_images[i].push(PlaneImage {
+                            key,
+                            image,
+                            fd: owned,
+                            texture,
+                        });
+                        self.bound_images[i] = Some(key);
+                        if self.cached_images[i].len() > MAX_CACHED_IMAGES {
+                            let old = self.cached_images[i].remove(0);
+                            if self.bound_images[i] == Some(old.key) {
+                                self.bound_images[i] = None;
+                            }
+                            self.gl.delete_texture(old.texture);
+                            eglDestroyImage(display, old.image);
+                            libc::close(old.fd);
+                        }
+                    } else {
+                        // No pin possible: use once, then destroy as before.
+                        self.gl.delete_texture(texture);
+                        eglDestroyImage(display, image);
+                        self.bound_images[i] = None;
+                    }
+                }
                 self.check()?;
             }
         }
@@ -551,6 +698,7 @@ impl Renderer {
 
 impl Drop for Renderer {
     fn drop(&mut self) {
+        self.clear_cached_images();
         // SAFETY: owner makes this context current for drop, even on init error.
         unsafe {
             self.gl.use_program(None);
