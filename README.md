@@ -116,6 +116,7 @@ CLI changes live in memory; `restart` reloads from disk. A `set` reply means *ac
 |---|---|
 | `backend` | `vaapi-dmabuf` · `nvdec` · `software` · `image` · `gles` |
 | `hdr` | `sdr` · `pq-tonemapped` · `hlg-tonemapped` · `pq-passthrough` · `hlg-passthrough` |
+| `audio` | `off` · `on` · `paused` · `error` (opt-in via config `audio = true`) |
 | `frames` | Buffers submitted for the **current** source on this output |
 | `shared=N` | Outputs sharing this decoder (identical source) |
 | `late_8ms` | Renders that started >8 ms after their PTS deadline |
@@ -137,6 +138,7 @@ scaling = "fill"               # fill (crop) · fit (letterbox) · center · str
 speed = 1.0                    # 0.1 – 4.0
 hardware_acceleration = true
 use_nvdec = false              # explicit opt-in: try NVDEC first (may power on the dGPU)
+audio = false                  # opt-in: play the video's audio track (wallpapers stay silent otherwise)
 hdr_passthrough = true         # HDR passthrough where supported; else tone-map to SDR
 pause_on_fullscreen = true
 pause_on_battery = false
@@ -177,7 +179,7 @@ Measured 2026-12-18 · AMD Renoir · isolated Wayland · methodology & honesty i
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked                    # 27 unit tests (29 with all features)
+cargo test --locked                    # 30 unit tests (32 with all features)
 cargo test --locked --all-features --test wayland -- --ignored   # private Sway suite
 ```
 
@@ -189,7 +191,7 @@ cargo test --locked --all-features --test wayland -- --ignored   # private Sway 
 - **HDR sources play** — PQ/HLG pass through untouched on HDR-capable outputs (compositor `wp_color_manager_v1` + native PQ output ≥400 cd/m² + 10-bit buffers), and are **tone-mapped to SDR** in the shader everywhere else. No ICC profiles or SDR color management yet; HDR passthrough itself is not yet verified on HDR hardware (tone-map path is — see [BENCHMARKS.md](BENCHMARKS.md#-hdr-sources-2026-12-18-private-sway--live-hyprland))
 - **Automatic quality reduction is opt-in** — the `adaptive` profile steps the presentation FPS cap down (full → 60 → 30 → 15) only under sustained measured lateness, with hysteresis, and reports `adaptive_fps=` in `status`. `Quality` never degrades. Note skipped frames are still decoded, so decode CPU does not drop — only presentation/render load does
 - **NVDEC is opt-in only** (`use_nvdec = true`, with `hardware_acceleration`): FFmpeg CUDA/NVDEC decode with download to system frames, falling back NVDEC → VA-API → software. Auto mode never probes or touches the discrete GPU; the display-driving GPU is preferred. Live-verified 2026-12-18 on a GTX 1650 Ti in a private headless session (`backend=nvdec`, frames advancing, 0 skips/discards); wake-from-suspended behavior remains unproven (runtime was already `active` on that host)
-- **No audio** — by design, wallpapers are muted
+- **Audio is opt-in** (`audio = true`, default off) — the audio track is decoded in-process, resampled to stereo 48 kHz, and played through PulseAudio/PipeWire-pulse on a dedicated thread, PTS-synced to the video and pausing with it. No sound server or decode failure ever affects video (`status` shows `audio=on|paused|error`). At `speed ≠ 1.0` sync is approximate (position-based drop/silence)
 - **Proven live (maintainer-tested, user-reported):** physical suspend/resume ✅ · battery transitions ✅ · lock screen ✅ · theme-switch mid-handoff ✅ · 8K throughput ✅ · multi-hour leak runs ✅ — confirmed working by the maintainer on a live Omarchy session; no raw dump archived for these runs (agent-measured soaks remain in [BENCHMARKS.md](BENCHMARKS.md))
 - Decoders run **in-process** (standard native-library risk) — use trusted media · [SECURITY.md](SECURITY.md)
 

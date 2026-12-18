@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='Wayland wallpaper engine for Omarchy'
 arch=('x86_64')
 license=('MIT')
-depends=('ffmpeg' 'gcc-libs' 'glibc' 'libglvnd' 'systemd-libs' 'wayland')
+depends=('ffmpeg' 'gcc-libs' 'glibc' 'libglvnd' 'libpulse' 'systemd-libs' 'wayland')
 makedepends=('cargo' 'clang' 'pkgconf')
 optdepends=('mesa: Mesa EGL driver for AMD and Intel graphics')
 

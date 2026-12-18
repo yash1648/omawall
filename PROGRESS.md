@@ -326,6 +326,13 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Opt-in audio (item 4 of 4, final remaining-limitations fix)
+
+- `audio = true` (default off): decoder opens the best audio stream alongside video, demuxes interleaved packets in the existing loop, resamples to S16/stereo/48 kHz (libswresample; build.rs links swresample + pulse-simple, PKGBUILD depends += libpulse), and a dedicated thread (`src/audio.rs`) plays PTS-stamped chunks from a bounded ~1 MiB queue via PulseAudio simple API. Sync: drop chunks >120 ms behind presented video PTS, bounded silence ahead, flush server buffer on pause; group pause forwards via `Playback::pause`. All audio failures contained to `status audio=error` — video never fails because of audio. `speed ≠ 1.0` sync is approximate (documented).
+- Bug found by test and fixed: with a sinkless sound server the audio thread blocks in `pa_simple_write` and an inline join hung daemon shutdown. Writes are now sliced (8 KiB) with shutdown checks, and teardown hands the join to a detached reaper (thread holds only its `Arc<Shared>`).
+- Verified: sync-plan + queue unit tests (30/32 total); integration test with sandbox pipewire+pipewire-pulse in the private runtime dir (`audio=on → paused → on`, clean shutdown) and graceful `audio=error` without a server; 8/8 private-Sway suite. See BENCHMARKS.md § Opt-in audio.
+- All four remaining-limitation fixes are now done: HDR pipeline, Adaptive profile, NVDEC opt-in, audio opt-in. Decoder isolation remains the documented trusted-media tradeoff per maintainer decision; HDR passthrough on real HDR hardware and NVDEC wake-from-suspended remain the open hardware verifications.
+
 ### 2026-12-18 — NVDEC live-verified (authorized)
 
 - Maintainer authorized a live test; run in a private headless Sway with sandbox config (`use_nvdec = true`): `status` showed `backend=nvdec`, frames advancing 61 → 123, `late_8ms=0 skipped=0 discarded_total=0`, no fallback log lines. Added durable gated integration test `nvdec_opt_in_decodes_when_available` (asserts nvdec backend iff an NVIDIA sysfs node is present). Caveat: NVIDIA runtime was `active` before the test — suspended→active wake behavior remains unproven and was not forced. See BENCHMARKS.md § NVDEC opt-in.

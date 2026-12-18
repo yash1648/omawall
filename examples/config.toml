@@ -6,6 +6,8 @@ hardware_acceleration = true
 # Explicit NVDEC opt-in (default off). Trying CUDA may power on the discrete
 # GPU, so it is never probed automatically; falls back to VA-API/software.
 # use_nvdec = false
+# Play the video's audio track through PulseAudio/PipeWire-pulse (default off).
+# audio = false
 # Pass HDR (PQ/HLG) sources through on HDR-capable outputs; otherwise they
 # are tone-mapped to SDR. Set false to always tone-map.
 # hdr_passthrough = true

@@ -214,6 +214,17 @@ With `use_nvdec = true` + `hardware_acceleration = true` in a sandbox config, a 
 
 Caveats: the NVIDIA runtime was already `active` before the test on this host, so **wake-from-suspended is unproven** (and was not forced). This verifies decode + download on the software-render harness; NVDEC CPU/PSS on the VA-API-class path is not claimed — frames take the system-memory upload route by design (see ARCHITECTURE). Covered durably by `nvdec_opt_in_decodes_when_available` in the ignored suite (asserts `nvdec` backend when an NVIDIA node is present).
 
+## 🔊 Opt-in audio (2026-12-18, sandbox PipeWire + private Sway)
+
+| Check | Result |
+|---|---|
+| Sandbox `pipewire` + `pipewire-pulse` in private runtime dir, audio fixture (AAC tone) | ✅ `audio=on`, video frames advancing, 0 skips/discards |
+| `omawall pause` / `resume` | ✅ `audio=paused` → `audio=on` (server buffer flushed on pause) |
+| No sound server (integration sandbox) | ✅ `audio=error`, video unaffected, clean daemon shutdown |
+| Shutdown with sinkless/stalled server | ✅ fixed during development: sliced writes + detached join reaper; daemon exits promptly (was: join blocked in server write) |
+
+Sync is position-based (drop >120 ms behind, bounded silence ahead) against the presented video PTS; at `speed ≠ 1.0` expect chop. Verified on the software-decode harness path; audio decode load itself is not separately benchmarked against the VA-API table.
+
 ## ✅ Maintainer-tested live conditions (user-reported, 2026-12-18)
 
 Tested by the maintainer on their live Omarchy session and confirmed working properly in all conditions:
