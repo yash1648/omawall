@@ -168,9 +168,9 @@ Live desktop operations require explicit user approval.
 - [ ] Perform 30-minute stability testing.
 - [ ] Perform one-hour stability testing.
 - [ ] Perform extended multi-hour leak profiling.
-- [ ] Test repeated wallpaper switching.
-- [ ] Test repeated pause/resume cycles.
-- [ ] Test corrupted and unsupported media.
+- [x] Test repeated wallpaper switching. (2026-12-18: 20 rapid switches across png/gif/mp4/webp, no errors.)
+- [x] Test repeated pause/resume cycles. (2026-12-18: 10 cycles, clean.)
+- [x] Test corrupted and unsupported media. (2026-12-18: truncated/empty/random/oversized/unsupported-format inputs plus malformed IPC — 30/30 checks passed, daemon never died; see BENCHMARKS.md robustness matrix.)
 - [ ] Implement shared decoding for identical multi-monitor wallpapers.
 - [ ] Verify multi-monitor resource sharing and synchronization.
 - [ ] Verify 8K playback where hardware permits.
@@ -325,6 +325,12 @@ Explicit user approval required:
 - Selected OPT-001 as the next optimization task.
 
 No additional optimization results have been measured at this checkpoint.
+
+### 2026-12-18 — P2 robustness matrix + 10-minute soak
+
+- Corrupted/unsupported media (truncated, empty, random, oversized-dimension, unsupported pixel format), malformed/oversized IPC, delete-while-playing with failed resume, 20 rapid switches and 10 pause/resume cycles: 30/30 checks passed, daemon never died, every failure reported in `status` and cleared by the next valid `set`.
+- Ten-minute VA-API soak (~17k frames, sampled every 30 s): PSS drift −49 KiB (noise), RSS/heap byte-identical at every sample, FD count constant at 19, CPU 2.5–4.0% of one core, zero skips/discards/errors. Raw dump in `docs/measurements/soak10.txt`.
+- Still owed: 30-minute / 1-hour / multi-hour runs, shared multi-monitor decoding decision, 8K where hardware permits, head-to-head engine comparisons.
 
 ### 2026-12-18 — P1 memory attribution + P0 live validation
 

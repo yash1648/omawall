@@ -1,0 +1,22 @@
+soak pid=15769 start=17:50:29
+         t+0 cpu=4.00% rss=113836 pss=47579 heap=20520 fds=19 frames=122 skipped=0 discarded=0 err=False
+       t+30s cpu=4.00% rss=113836 pss=47549 heap=20520 fds=19 frames=1026 skipped=0 discarded=0 err=False
+       t+60s cpu=3.50% rss=113836 pss=47541 heap=20520 fds=19 frames=1930 skipped=0 discarded=0 err=False
+       t+90s cpu=3.50% rss=113836 pss=47581 heap=20520 fds=19 frames=2833 skipped=0 discarded=0 err=False
+      t+120s cpu=3.50% rss=113836 pss=47532 heap=20520 fds=19 frames=3737 skipped=0 discarded=0 err=False
+      t+150s cpu=3.50% rss=113836 pss=47592 heap=20520 fds=18 frames=4641 skipped=0 discarded=0 err=False
+      t+180s cpu=3.50% rss=113836 pss=47533 heap=20520 fds=19 frames=5545 skipped=0 discarded=0 err=False
+      t+210s cpu=3.50% rss=113836 pss=47578 heap=20520 fds=19 frames=6448 skipped=0 discarded=0 err=False
+      t+240s cpu=3.50% rss=113836 pss=47572 heap=20520 fds=19 frames=7352 skipped=0 discarded=0 err=False
+      t+270s cpu=3.00% rss=113836 pss=47545 heap=20520 fds=19 frames=8256 skipped=0 discarded=0 err=False
+      t+300s cpu=3.50% rss=113836 pss=47530 heap=20520 fds=19 frames=9160 skipped=0 discarded=0 err=False
+      t+330s cpu=3.50% rss=113836 pss=47544 heap=20520 fds=19 frames=10063 skipped=0 discarded=0 err=False
+      t+360s cpu=3.00% rss=113836 pss=47571 heap=20520 fds=19 frames=10967 skipped=0 discarded=0 err=False
+      t+390s cpu=3.50% rss=113836 pss=47562 heap=20520 fds=19 frames=11871 skipped=0 discarded=0 err=False
+      t+420s cpu=4.00% rss=113836 pss=47554 heap=20520 fds=19 frames=12775 skipped=0 discarded=0 err=False
+      t+450s cpu=3.50% rss=113836 pss=47532 heap=20520 fds=19 frames=13678 skipped=0 discarded=0 err=False
+      t+480s cpu=3.00% rss=113836 pss=47548 heap=20520 fds=19 frames=14582 skipped=0 discarded=0 err=False
+      t+510s cpu=3.50% rss=113836 pss=47608 heap=20520 fds=19 frames=15486 skipped=0 discarded=0 err=False
+      t+540s cpu=2.50% rss=113836 pss=47521 heap=20520 fds=19 frames=16390 skipped=0 discarded=0 err=False
+      t+570s cpu=3.00% rss=113836 pss=47530 heap=20520 fds=19 frames=17293 skipped=0 discarded=0 err=False
+SOAK DONE pss_first=47579 pss_last=47530 drift=-49 KiB fds_first=19 fds_last=19
