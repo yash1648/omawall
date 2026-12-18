@@ -3,6 +3,10 @@ mod av {
     include!(concat!(env!("OUT_DIR"), "/av.rs"));
 }
 
+mod display;
+mod egl;
+mod policy;
+
 fn main() {
     let arg = std::env::args().nth(1);
     match arg.as_deref() {
