@@ -1,0 +1,72 @@
+
+real	0m0.082s
+user	0m0.025s
+sys	0m0.017s
+OK
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=1 late_8ms=0 skipped=0 submit_us=4722 paused=false 
+pid=70893 sample=30.000s CPU=3.23% (one core)
+RSS=113824 KiB PSS=47018 KiB heap RSS=20512 KiB
+context switches: voluntary=4713 involuntary=81
+DRM VRAM=88 KiB engines: compute=0.00% dec=10.53% gfx=2.05%
+AMD GPU (device): 5.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=901 late_8ms=0 skipped=0 submit_us=493 paused=false 
+19
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=904 late_8ms=0 skipped=0 submit_us=493 paused=false 
+pid=70893 sample=30.000s CPU=3.10% (one core)
+RSS=113824 KiB PSS=46960 KiB heap RSS=20512 KiB
+context switches: voluntary=4713 involuntary=140
+DRM VRAM=88 KiB engines: compute=0.00% dec=10.49% gfx=1.88%
+AMD GPU (device): 14.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=1805 late_8ms=0 skipped=0 submit_us=487 paused=false 
+19
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=1807 late_8ms=0 skipped=0 submit_us=486 paused=false 
+pid=70893 sample=30.000s CPU=3.10% (one core)
+RSS=113824 KiB PSS=46995 KiB heap RSS=20512 KiB
+context switches: voluntary=4692 involuntary=570
+DRM VRAM=88 KiB engines: compute=0.00% dec=10.56% gfx=2.26%
+AMD GPU (device): 15.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=2707 late_8ms=0 skipped=0 submit_us=513 paused=false 
+19
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=2710 late_8ms=0 skipped=0 submit_us=513 paused=false 
+pid=70893 sample=30.000s CPU=3.07% (one core)
+RSS=113824 KiB PSS=46640 KiB heap RSS=20512 KiB
+context switches: voluntary=4700 involuntary=271
+DRM VRAM=88 KiB engines: compute=0.00% dec=10.52% gfx=2.14%
+AMD GPU (device): 27.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=3610 late_8ms=0 skipped=0 submit_us=504 paused=false 
+19
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=3614 late_8ms=0 skipped=0 submit_us=504 paused=false 
+pid=70893 sample=30.000s CPU=2.97% (one core)
+RSS=113824 KiB PSS=45613 KiB heap RSS=20512 KiB
+context switches: voluntary=4717 involuntary=516
+DRM VRAM=88 KiB engines: compute=0.00% dec=10.50% gfx=2.00%
+AMD GPU (device): 29.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=4514 late_8ms=0 skipped=0 submit_us=504 paused=false 
+19
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=4517 late_8ms=0 skipped=0 submit_us=504 paused=false 
+pid=70893 sample=30.000s CPU=3.00% (one core)
+RSS=113824 KiB PSS=46705 KiB heap RSS=20512 KiB
+context switches: voluntary=4730 involuntary=198
+DRM VRAM=88 KiB engines: compute=0.00% dec=10.53% gfx=2.07%
+AMD GPU (device): 23.00 W
+dGPU /sys/bus/pci/devices/0000:01:00.0 runtime: active -> active
+pid=70893 profile=Quality paused=false battery=false handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=5417 late_8ms=0 skipped=0 submit_us=496 paused=false 
+19
+OK

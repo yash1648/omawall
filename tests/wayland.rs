@@ -1,0 +1,300 @@
+use image::{Rgb, RgbImage};
+use std::{
+    fs,
+    os::unix::fs::{DirBuilderExt, FileTypeExt},
+    path::PathBuf,
+    process::{Child, Command, Output},
+    thread::sleep,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+const BIN: &str = env!("CARGO_BIN_EXE_omawall");
+const FIRST: &str = "HEADLESS-1";
+const SECOND: &str = "HEADLESS-2";
+
+struct Session {
+    root: PathBuf,
+    sway: Option<Child>,
+    ipc: PathBuf,
+    display: PathBuf,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.root.join("omawall/control").exists() {
+            let _ = self.command(BIN).arg("stop").output();
+        }
+        if let Some(sway) = &mut self.sway {
+            let _ = sway.kill();
+            let _ = sway.wait();
+        }
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn wait(reason: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !ready() {
+        assert!(Instant::now() < deadline, "timeout: {reason}");
+        sleep(Duration::from_millis(40));
+    }
+}
+
+impl Session {
+    fn new() -> Self {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::current_dir()
+            .unwrap()
+            .join(format!(".ow-{nonce:x}"));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let mut s = Self {
+            ipc: root.join("sway.sock"),
+            display: root.join("wayland-1"),
+            root,
+            sway: None,
+        };
+        let config = s.root.join("sway.conf");
+        fs::write(
+            &config,
+            "xwayland disable\nswaybg_command -\noutput * mode 640x480\n",
+        )
+        .unwrap();
+        s.sway = Some(
+            s.command("sway")
+                .arg("-c")
+                .arg(config)
+                .env("WLR_BACKENDS", "headless")
+                .env("WLR_HEADLESS_OUTPUTS", "1")
+                .env("WLR_RENDERER", "pixman")
+                .spawn()
+                .unwrap(),
+        );
+        // Only accept sockets created inside this test's fresh private directory.
+        wait("Sway sockets", || {
+            assert!(
+                s.sway.as_mut().unwrap().try_wait().unwrap().is_none(),
+                "Sway exited"
+            );
+            for entry in fs::read_dir(&s.root).unwrap().flatten() {
+                if entry.file_type().unwrap().is_socket() {
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    if name.starts_with("wayland-") {
+                        s.display = entry.path();
+                    } else if name.starts_with("sway-ipc.") {
+                        s.ipc = entry.path();
+                    }
+                }
+            }
+            s.display.exists() && s.ipc.exists()
+        });
+        s
+    }
+
+    fn command(&self, program: &str) -> Command {
+        let mut cmd = Command::new(program);
+        cmd.env_clear()
+            .current_dir(&self.root)
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &self.root)
+            .env("XDG_RUNTIME_DIR", &self.root)
+            .env("WAYLAND_DISPLAY", &self.display)
+            .env("SWAYSOCK", &self.ipc)
+            .env("LIBGL_ALWAYS_SOFTWARE", "1")
+            .env(
+                "__EGL_VENDOR_LIBRARY_FILENAMES",
+                "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+            );
+        cmd
+    }
+
+    fn cli(&self, args: &[&str]) -> Output {
+        self.command(BIN).args(args).output().unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.cli(args);
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn sway(&self, command: &str) {
+        let out = self
+            .command("swaymsg")
+            .arg("-s")
+            .arg(&self.ipc)
+            .arg(command)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{command}: {out:?}");
+    }
+
+    fn rendered(&self, output: &str, width: u32, color: Rgb<u8>) {
+        wait(output, || {
+            self.ok(&["status"]).lines().any(|line| {
+                line.starts_with(output)
+                    && line.contains("power=true")
+                    && line.contains("paused=false")
+                    && line.contains(&format!("source={width}x32 frames="))
+                    && !line.contains("frames=0 ")
+            })
+        });
+        if std::path::Path::new("/usr/bin/grim").is_file() {
+            wait("wallpaper pixels", || {
+                let out = self
+                    .command("grim")
+                    .args(["-o", output, "-"])
+                    .output()
+                    .unwrap();
+                assert!(out.status.success(), "{out:?}");
+                let frame = image::load_from_memory(&out.stdout).unwrap().into_rgb8();
+                frame.pixels().all(|p| *p == color)
+            });
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires Sway, swaymsg and Mesa software EGL; grim enables pixel assertions"]
+fn headless_wallpaper() {
+    let s = Session::new();
+    let red = Rgb([255, 0, 0]);
+    let blue = Rgb([0, 0, 255]);
+    for (name, width, color) in [("red.png", 32, red), ("blue.png", 64, blue)] {
+        RgbImage::from_pixel(width, 32, color)
+            .save(s.root.join(name))
+            .unwrap();
+    }
+    let config = s.root.join(".config/omawall/config.toml");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "wallpaper = '~/red.png'\n").unwrap();
+    s.ok(&["start"]);
+    let pid = s.ok(&["pid"]);
+    assert!(
+        s.ok(&["status"])
+            .starts_with(&format!("pid={} profile=Quality ", pid.trim()))
+    );
+    let duplicate = s.cli(&["start"]);
+    assert!(
+        !duplicate.status.success()
+            && String::from_utf8_lossy(&duplicate.stderr).contains("already running")
+    );
+    s.rendered(FIRST, 32, red);
+
+    fs::write(&config, "speed = -1\n").unwrap();
+    let reload = s.cli(&["reload"]);
+    assert!(!reload.status.success() && String::from_utf8_lossy(&reload.stderr).contains("speed"));
+    s.rendered(FIRST, 32, red);
+    fs::write(&config, "").unwrap();
+    s.ok(&["reload"]);
+    wait("unmapped", || s.ok(&["status"]).contains("idle"));
+    s.ok(&["set", "blue.png"]);
+    s.rendered(FIRST, 64, blue);
+
+    s.sway("output HEADLESS-1 power off");
+    wait("DPMS off", || {
+        s.ok(&["status"]).lines().any(|line| {
+            line.starts_with(FIRST) && line.contains("power=false") && line.contains("paused=true")
+        })
+    });
+    s.sway("output HEADLESS-1 power on");
+    s.rendered(FIRST, 64, blue);
+    s.sway("create_output");
+    s.rendered(SECOND, 64, blue);
+    s.sway("output HEADLESS-2 disable");
+    wait("output removed", || !s.ok(&["status"]).contains(SECOND));
+    s.rendered(FIRST, 64, blue);
+    assert_eq!(s.ok(&["pid"]), pid);
+    s.ok(&["stop"]);
+    wait("daemon shutdown", || {
+        !s.root.join("omawall/control").exists()
+    });
+    assert!(!s.cli(&["status"]).status.success());
+}
+
+#[test]
+#[ignore = "requires private headless Sway; simulates only Hyprland IPC"]
+fn fullscreen_stops_and_resumes_animation() {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixListener,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
+    let s = Session::new();
+    let root = s.root.join("hypr/test");
+    fs::create_dir_all(&root).unwrap();
+    let events = UnixListener::bind(root.join(".socket2.sock")).unwrap();
+    let control = UnixListener::bind(root.join(".socket.sock")).unwrap();
+    let covered = Arc::new(AtomicBool::new(false));
+    let state = Arc::clone(&covered);
+    let worker = std::thread::spawn(move || {
+        for _ in 0..7 {
+            let (mut peer, _) = control.accept().unwrap();
+            let mut bytes = [0; 32];
+            let n = peer.read(&mut bytes).unwrap();
+            let reply = match &bytes[..n] {
+                b"j/monitors" => r#"[{"id":1,"name":"HEADLESS-1","activeWorkspace":{"id":1}}]"#,
+                b"j/clients" if state.load(Ordering::SeqCst) => {
+                    r#"[{"mapped":true,"monitor":1,"workspace":{"id":1},"hidden":false,"fullscreen":2}]"#
+                }
+                b"j/clients" => "[]",
+                b"j/layers" => "{}",
+                _ => panic!("unexpected command"),
+            };
+            peer.write_all(reply.as_bytes()).unwrap();
+        }
+    });
+    assert!(
+        s.command(BIN)
+            .env("HYPRLAND_INSTANCE_SIGNATURE", "test")
+            .arg("start")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (mut socket, _) = events.accept().unwrap();
+    fs::write(s.root.join("broken.mp4"), b"not media").unwrap();
+    s.ok(&["set", "broken.mp4"]);
+    wait("error reported", || s.ok(&["status"]).contains("error="));
+    {
+        let file = fs::File::create(s.root.join("s.gif")).unwrap();
+        let mut encoder = image::codecs::gif::GifEncoder::new(file);
+        for c in [100, 200] {
+            let img = image::RgbaImage::from_pixel(20, 20, image::Rgba([c, c, c, 255]));
+            encoder
+                .encode_frame(image::Frame::from_parts(
+                    img,
+                    0,
+                    0,
+                    image::Delay::from_numer_denom_ms(50, 1),
+                ))
+                .unwrap();
+        }
+    }
+    s.ok(&["set", "s.gif"]);
+    let frames = || {
+        s.ok(&["status"])
+            .split("frames=")
+            .nth(1)
+            .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+            .unwrap_or_default()
+    };
+    wait("loop playing", || frames() > 3);
+    covered.store(true, Ordering::SeqCst);
+    socket.write_all(b"fullscreen>>1\n").unwrap();
+    wait("covered", || s.ok(&["status"]).contains("paused=true"));
+    let stopped = frames();
+    sleep(Duration::from_millis(200));
+    assert_eq!(frames(), stopped);
+    covered.store(false, Ordering::SeqCst);
+    socket.write_all(b"fullscreen>>0\n").unwrap();
+    wait("resumed", || frames() > stopped);
+    worker.join().unwrap();
+    s.ok(&["stop"]);
+}
