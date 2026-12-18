@@ -4,8 +4,6 @@ mod unix;
 pub use unix::{Server, call};
 
 #[cfg(windows)]
-mod windows {
-    compile_error!("Windows IPC backend not yet merged");
-}
+mod windows;
 #[cfg(windows)]
-pub use windows::*;
+pub use windows::{Server, call};
