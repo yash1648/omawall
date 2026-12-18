@@ -143,6 +143,34 @@ Real session `eDP-1`, staged/guarded script with restore in `finally` (it fired 
 
 Still **unverified**: physical suspend/resume, battery transitions, lock screen, theme-switch during handoff, NVIDIA-suspended behavior.
 
+## 🧪 Robustness matrix (2026-12-18, private Sway)
+
+30/30 checks passed. The daemon never died, panicked, or wedged on any input below; every failure was reported in `status` (`error=…`) and cleared by the next valid `set`:
+
+| Abuse case | Result |
+|---|---|
+| Truncated MP4 (1000 B), random bytes, zero-byte file | Rejected with reported error |
+| Truncated PNG, oversized-dimension PNG header (8000×8000) | Rejected with reported error |
+| Unsupported pixel format (yuv444p10 H.264) | Rejected with reported error |
+| Malformed IPC: garbage bytes, JSON object, unknown command, missing arg, 9 KiB oversized, non-string arg | Clean `ERROR …` replies, daemon unaffected |
+| Source deleted while playing → idle release → resume | Reported error, daemon alive, next `set` recovers |
+| 20 rapid wallpaper switches (png/gif/mp4/webp) + 10 pause/resume cycles | No errors, no stuck outputs |
+
+## ⏱️ Ten-minute soak (2026-12-18, private Sway)
+
+1080p30 VA-API loop, sampled every 30 s (raw: [`docs/measurements/soak10.txt`](docs/measurements/soak10.txt)):
+
+| Metric | t+0 | t+570s | Drift |
+|---|---:|---:|---:|
+| Frames submitted | 122 | 17,293 | — |
+| PSS | 47,579 KiB | 47,530 KiB | **−49 KiB (noise)** |
+| RSS / heap RSS | 113,836 / 20,520 KiB | identical | **0** |
+| FDs | 19 | 19 | 0 (one transient 18 sample) |
+| CPU per 2 s sample | 4.00% | 3.00% | 2.5–4.0% band throughout |
+| Skips / discards / errors | 0 | 0 | **never fired** |
+
+No leak signature over ~17k frames. This extends (not replaces) the earlier 3-minute run; 30-minute, 1-hour and multi-hour runs remain on the backlog.
+
 ## ⚠️ Not yet proven
 
 - Physical suspend/resume, battery transitions, lock screen, theme-switch during handoff (handoff, fullscreen, graceful restore and SIGKILL recovery are now live-verified — see P0 above)
