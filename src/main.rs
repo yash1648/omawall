@@ -12,6 +12,8 @@ mod ipc;
 mod metrics;
 mod playback;
 mod policy;
+#[cfg(feature = "procedural")]
+mod procedural;
 mod render;
 use anyhow::{Context, Result, ensure};
 use std::{
