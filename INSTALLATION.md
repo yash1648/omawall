@@ -33,13 +33,13 @@
 | Compositor | Hyprland 0.57 (Wayland, `wlr-layer-shell`) |
 | Rust | Current stable ≥ 1.85 (edition 2024); 1.100.1 used for `v0.1.0` |
 | Build tools | `base-devel`, `clang` **with libclang resource headers**, `pkgconf`, `cargo` |
-| Libraries | FFmpeg 9 (`ffmpeg`), `wayland`, `libglvnd`, `systemd-libs`, `gcc-libs` |
+| Libraries | FFmpeg 9 (`ffmpeg`), `wayland`, `libglvnd`, `systemd-libs`, `gcc-libs`, `libpulse` (opt-in audio) |
 | GPU | GLES 3 capable Wayland driver. AMD VA-API driver for hardware decode; Mesa recommended |
 | Optional | `libva-utils` (decode diagnostics), `grim` (screenshot checks in tests) |
 
 ```sh
 # Arch / Omarchy — build dependencies
-sudo pacman -S --needed base-devel clang pkgconf rust ffmpeg wayland libglvnd systemd-libs mesa libva-utils
+sudo pacman -S --needed base-devel clang pkgconf rust ffmpeg wayland libglvnd systemd-libs mesa libpulse libva-utils
 ```
 
 > [!NOTE]

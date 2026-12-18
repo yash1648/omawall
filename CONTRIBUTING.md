@@ -17,7 +17,7 @@
 
 ```sh
 git clone https://github.com/yash1648/omawall.git && cd omawall
-sudo pacman -S --needed base-devel clang pkgconf rust ffmpeg wayland libglvnd systemd-libs mesa
+sudo pacman -S --needed base-devel clang pkgconf rust ffmpeg wayland libglvnd systemd-libs mesa libpulse
 cargo build --release --locked
 cargo build --release --locked --features procedural   # optional GPU effects
 ```

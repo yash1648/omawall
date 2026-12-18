@@ -1,5 +1,9 @@
-use crate::av::*;
+use crate::{
+    audio::{Chunk, Shared},
+    av::*,
+};
 use anyhow::{Context, Result, bail, ensure};
+use std::sync::Arc;
 use std::{
     ffi::{CStr, CString},
     fs::File,
@@ -222,6 +226,39 @@ impl Timeline {
     }
 }
 
+/// Resampler + output-thread state for the opt-in audio path. The thread
+/// only ever touches `shared`; dropping this joins it before any FFmpeg
+/// audio context is freed (order is safe either way: no shared FFmpeg refs).
+struct AudioOut {
+    shared: Arc<Shared>,
+    handle: Option<std::thread::JoinHandle<()>>,
+    swr: *mut SwrContext,
+    swr_key: (i32, i32, i32),
+}
+impl Drop for AudioOut {
+    fn drop(&mut self) {
+        self.shared.stop();
+        if let Some(handle) = self.handle.take() {
+            // The thread may be blocked in a server write that only unblocks
+            // when the server consumes or dies; joining inline could hang
+            // decoder teardown (and daemon shutdown) indefinitely. Hand the
+            // handle to a detached reaper instead: the thread owns only its
+            // Arc<Shared> (no FFmpeg/GL refs), so outliving the decoder is
+            // memory-safe, and process exit cleans up the rest.
+            std::thread::spawn(move || {
+                let _ = handle.join();
+            });
+        }
+        if !self.swr.is_null() {
+            // SAFETY: swr was allocated by swr_alloc_set_opts2 and is only
+            // touched on this (decoder) thread.
+            unsafe {
+                swr_free(&mut self.swr);
+            }
+        }
+    }
+}
+
 pub struct Decoder {
     format: *mut AVFormatContext,
     io: *mut AVIOContext,
@@ -235,6 +272,13 @@ pub struct Decoder {
     hardware: bool,
     /// True once a CUDA/NVDEC frame was actually produced and downloaded.
     nvdec_active: bool,
+    audio_codec: *mut AVCodecContext,
+    audio_stream: i32,
+    audio_tb: AVRational,
+    audio_timeline: Timeline,
+    audio_out: Option<AudioOut>,
+    audio_wanted: bool,
+    audio_failed: bool,
 }
 
 /// Which hardware path (if any) an init attempt should configure.
@@ -250,15 +294,17 @@ impl Drop for Decoder {
         // initialization. Custom IO remains caller-owned after close_input.
         unsafe {
             av_packet_free(&mut self.packet);
+            avcodec_free_context(&mut self.audio_codec);
             avcodec_free_context(&mut self.codec);
             avformat_close_input(&mut self.format);
             avio_closep(&mut self.io);
         }
+        // audio_out (field) drops after this body: thread joined there.
     }
 }
 
 impl Decoder {
-    pub fn open(path: &Path, device: Option<&Path>, nvdec: bool) -> Result<Self> {
+    pub fn open(path: &Path, device: Option<&Path>, nvdec: bool, audio: bool) -> Result<Self> {
         let file = File::options()
             .read(true)
             .custom_flags(libc::O_NONBLOCK)
@@ -273,21 +319,21 @@ impl Decoder {
         // created (which can power on the discrete GPU). Auto/AMD mode never
         // reaches it. Any failure falls back through VA-API to software.
         if nvdec {
-            match Self::init(&file, HwInit::Cuda) {
+            match Self::init(&file, HwInit::Cuda, audio) {
                 Ok(decoder) => return Ok(decoder),
                 Err(err) => eprintln!("NVDEC: {err:#}; retrying without NVDEC"),
             }
         }
         if let Some(node) = device {
-            match Self::init(&file, HwInit::Vaapi(node)) {
+            match Self::init(&file, HwInit::Vaapi(node), audio) {
                 Ok(decoder) => return Ok(decoder),
                 Err(err) => eprintln!("VAAPI {}: {err:#}; retrying in software", node.display()),
             }
         }
-        Self::init(&file, HwInit::None)
+        Self::init(&file, HwInit::None, audio)
     }
 
-    fn init(file: &File, hw: HwInit<'_>) -> Result<Self> {
+    fn init(file: &File, hw: HwInit<'_>, audio: bool) -> Result<Self> {
         let url = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
         let mut d = Self {
             format: null_mut(),
@@ -301,6 +347,13 @@ impl Decoder {
             first: None,
             hardware: !matches!(&hw, HwInit::None),
             nvdec_active: false,
+            audio_codec: null_mut(),
+            audio_stream: -1,
+            audio_tb: AVRational { num: 1, den: 1 },
+            audio_timeline: Timeline::default(),
+            audio_out: None,
+            audio_wanted: audio,
+            audio_failed: false,
         };
         // SAFETY: the fd remains live until avio_open acquires its own handle.
         // Each successful allocation goes directly into d for cleanup on error.
@@ -397,6 +450,9 @@ impl Decoder {
                 avcodec_open2(d.codec, decoder, null_mut()),
                 "opening video codec",
             )?;
+            if audio {
+                d.setup_audio();
+            }
         }
         // Device creation alone does not prove support for the stream profile or export.
         d.first = Some(d.decode()?);
@@ -409,6 +465,182 @@ impl Decoder {
     /// True when NVDEC actually produced (and downloaded) frames.
     pub fn nvdec(&self) -> bool {
         self.nvdec_active
+    }
+
+    /// Best-effort audio setup: failures are contained (muted + reported via
+    /// audio_state) and never fail video init.
+    fn setup_audio(&mut self) {
+        // SAFETY: format context is fully initialized; stream pointers stay
+        // valid for the context lifetime. Allocations go straight into self
+        // fields so Drop frees them on any later error.
+        unsafe {
+            let mut adecoder = null();
+            let idx = av_find_best_stream(
+                self.format,
+                AVMediaType_AVMEDIA_TYPE_AUDIO,
+                -1,
+                -1,
+                &mut adecoder,
+                0,
+            );
+            if idx < 0 || adecoder.is_null() {
+                return; // no audio track: audio_state stays "off"
+            }
+            self.audio_stream = idx;
+            let astream = *(*self.format).streams.add(idx as usize);
+            self.audio_tb = (*astream).time_base;
+            self.audio_codec = avcodec_alloc_context3(adecoder);
+            if self.audio_codec.is_null()
+                || avcodec_parameters_to_context(self.audio_codec, (*astream).codecpar) < 0
+                || avcodec_open2(self.audio_codec, adecoder, null_mut()) < 0
+            {
+                eprintln!("audio: codec setup failed; continuing muted");
+                self.audio_failed = true;
+                self.audio_stream = -1;
+                return;
+            }
+            let shared = Shared::new();
+            let handle = crate::audio::spawn(Arc::clone(&shared));
+            self.audio_out = Some(AudioOut {
+                shared,
+                handle: Some(handle),
+                swr: null_mut(),
+                swr_key: (0, 0, 0),
+            });
+        }
+    }
+
+    pub fn audio_state(&self) -> &'static str {
+        if !self.audio_wanted {
+            return "off";
+        }
+        if self.audio_failed {
+            return "error";
+        }
+        self.audio_out.as_ref().map_or("off", |o| o.shared.state())
+    }
+    pub fn audio_set_paused(&mut self, paused: bool) {
+        if let Some(o) = &self.audio_out {
+            o.shared.set_paused(paused);
+        }
+    }
+    pub fn audio_set_position(&mut self, position: Duration) {
+        if let Some(o) = &self.audio_out {
+            o.shared.set_position(position);
+        }
+    }
+
+    /// Contain all audio errors: log, mark failed, drop the output thread.
+    /// Video decoding is never failed by audio.
+    fn pump_audio(&mut self, packet: *mut AVPacket) {
+        if self.audio_out.is_none() || self.audio_codec.is_null() {
+            return;
+        }
+        if let Err(e) = self.pump_audio_inner(packet) {
+            eprintln!("audio: {e:#}; continuing muted");
+            self.audio_failed = true;
+            self.audio_stream = -1;
+            self.audio_out = None; // joins the thread
+        }
+    }
+    fn pump_audio_inner(&mut self, packet: *mut AVPacket) -> Result<()> {
+        // SAFETY: audio_codec is open (setup_audio succeeded); packet is a
+        // live demuxer packet or null for flush. send_packet refs the data,
+        // so the caller may unref right after.
+        unsafe {
+            let sent = avcodec_send_packet(self.audio_codec, packet);
+            if sent < 0 && sent != -libc::EAGAIN {
+                bail!("sending audio packet ({sent})");
+            }
+            let frame = Frame::new()?;
+            loop {
+                let got = avcodec_receive_frame(self.audio_codec, frame.ptr);
+                if got == -libc::EAGAIN {
+                    break;
+                }
+                check(got, "decoding audio")?;
+                self.encode_audio_frame(frame.raw())?;
+                av_frame_unref(frame.ptr);
+            }
+        }
+        Ok(())
+    }
+    fn encode_audio_frame(&mut self, f: &AVFrame) -> Result<()> {
+        let Some(out) = &mut self.audio_out else {
+            return Ok(());
+        };
+        if out.shared.bytes() >= crate::audio::MAX_QUEUE_BYTES {
+            return Ok(()); // backpressure: drop silently, video unaffected
+        }
+        let key = (f.format, f.sample_rate, f.ch_layout.nb_channels);
+        // SAFETY: f is a live decoded frame owned by pump_audio_inner; its
+        // planes remain valid for the duration of swr_convert.
+        unsafe {
+            if out.swr.is_null() || out.swr_key != key {
+                if !out.swr.is_null() {
+                    swr_free(&mut out.swr);
+                }
+                let mut layout = std::mem::zeroed::<AVChannelLayout>();
+                av_channel_layout_default(&mut layout, 2);
+                check(
+                    swr_alloc_set_opts2(
+                        &mut out.swr,
+                        &layout,
+                        AVSampleFormat_AV_SAMPLE_FMT_S16,
+                        48_000,
+                        &f.ch_layout,
+                        f.format,
+                        f.sample_rate,
+                        0,
+                        null_mut(),
+                    ),
+                    "allocating audio resampler",
+                )?;
+                ensure!(!out.swr.is_null(), "allocating audio resampler");
+                check(swr_init(out.swr), "initializing audio resampler")?;
+                out.swr_key = key;
+            }
+            let estimate = swr_get_out_samples(out.swr, f.nb_samples).max(0) as usize;
+            let mut data = vec![0u8; estimate * 4];
+            let out_ptr = data.as_mut_ptr();
+            let converted = swr_convert(
+                out.swr,
+                std::ptr::addr_of!(out_ptr),
+                estimate as i32,
+                f.data.as_ptr().cast::<*const u8>(),
+                f.nb_samples,
+            );
+            ensure!(converted >= 0, "resampling audio failed ({converted})");
+            data.truncate(converted as usize * 4);
+            let pts_ticks = if f.best_effort_timestamp != NO_PTS {
+                f.best_effort_timestamp
+            } else {
+                f.pts
+            };
+            let nominal =
+                Duration::from_secs_f64(f.nb_samples.max(1) as f64 / f.sample_rate.max(1) as f64);
+            let pts = self
+                .audio_timeline
+                .stamp(pts_ticks, f.duration, self.audio_tb, nominal)?;
+            out.shared.push(Chunk { pts, data });
+        }
+        Ok(())
+    }
+    fn flush_audio_at(&mut self, base: Duration) {
+        // SAFETY: audio_codec is open when audio_out exists.
+        unsafe {
+            if !self.audio_codec.is_null() {
+                avcodec_flush_buffers(self.audio_codec);
+            }
+        }
+        self.audio_timeline = Timeline {
+            base,
+            next: base,
+            ..Default::default()
+        };
+        if let Some(o) = &self.audio_out {
+            o.shared.clear();
+        }
     }
 
     /// Seek near `pos` (keyframe at or before it) and rebase the timeline so
@@ -441,6 +673,7 @@ impl Decoder {
             next: pos,
             ..Default::default()
         };
+        self.flush_audio_at(pos);
         Ok(())
     }
 
@@ -457,6 +690,7 @@ impl Decoder {
                 match avcodec_receive_frame(self.codec, frame.ptr) {
                     0 => break,
                     EOF => {
+                        let cont = self.timeline.next;
                         self.timeline.restart()?;
                         check(
                             av_seek_frame(
@@ -468,11 +702,13 @@ impl Decoder {
                             "rewinding video",
                         )?;
                         avcodec_flush_buffers(self.codec);
+                        self.flush_audio_at(cont);
                     }
                     code if code == -libc::EAGAIN => {
                         let read = av_read_frame(self.format, self.packet);
                         if read == EOF {
                             check(avcodec_send_packet(self.codec, null()), "draining video")?;
+                            self.pump_audio(null_mut());
                             continue;
                         }
                         check(read, "reading video packet")?;
@@ -481,6 +717,13 @@ impl Decoder {
                         } else {
                             0
                         };
+                        if self.audio_stream >= 0
+                            && (*self.packet).stream_index == self.audio_stream
+                        {
+                            // send_packet refs the packet data; the unref
+                            // below (and on the video path) is still required.
+                            self.pump_audio(self.packet);
+                        }
                         av_packet_unref(self.packet);
                         check(sent, "sending video packet")?;
                     }
@@ -559,7 +802,7 @@ mod tests {
 
     #[test]
     fn refuses_non_regular_input_and_rgb() {
-        assert!(Decoder::open(Path::new("/dev/null"), None, false).is_err());
+        assert!(Decoder::open(Path::new("/dev/null"), None, false, false).is_err());
         assert!(!supported(AVPixelFormat_AV_PIX_FMT_RGB24));
         assert!(supported(AVPixelFormat_AV_PIX_FMT_P010LE));
     }
