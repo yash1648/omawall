@@ -140,6 +140,7 @@ speed = 1.0                    # 0.1 – 4.0
 hardware_acceleration = true
 use_nvdec = false              # explicit opt-in: try NVDEC first (may power on the dGPU)
 audio = false                  # opt-in: play the video's audio track (wallpapers stay silent otherwise)
+auto_handoff = false           # remember handoff consent so autostart/reboots take the desktop over automatically
 hdr_passthrough = true         # HDR passthrough where supported; else tone-map to SDR
 pause_on_fullscreen = true
 pause_on_battery = false

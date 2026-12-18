@@ -124,7 +124,7 @@ notifications live on Bottom/Top/Overlay above it.
 Omawall's side of the contract:
 
 1. **Startup snapshot** — Hyprland's layer list is inspected once via `j/layers`. If the stock still layer (or **any** other owner, e.g. `owe-background`) is present, `status` reports `blocked_by=<owner>` and sources are staged but never painted. Layer ordering between competing surfaces is never relied upon
-2. **Explicit handoff** — `omawall handoff` requires the stock still layer alone, a configured source on every output, and no errors; only then does it call `setSuspended true`. It applies to **all monitors at once**
+2. **Explicit handoff** — `omawall handoff` requires the stock still layer alone, a configured source on every output, and no errors; only then does it call `setSuspended true`. It applies to **all monitors at once**. A successful handoff also persists `auto_handoff = true` consent to config; subsequent startups (autostart at login/reboot included) then hand off automatically under the same conditions — without remembered consent the engine only stages. `restore` clears the consent
 3. **Restoration** — `restore`, graceful stop, SIGINT/SIGTERM, or a failed output after handoff all call `setSuspended false`. `SIGKILL` cannot be handled; the manual recovery command is documented in the [README](README.md#-omarchy-handoff--read-this-first)
 4. **Theme following** — `omawall theme` resolves the current Omarchy background symlink; the optional `theme-set` hook keeps it current across theme switches
 

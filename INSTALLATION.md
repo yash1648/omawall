@@ -154,7 +154,7 @@ omawall autostart status    # installed / enabled / active
 omawall autostart disable   # stops and disables (unit file kept)
 ```
 
-The binary embeds the same unit that `packaging/omawall.service` ships, so this works for **every** install method (release binary, checkout link, cargo, package — the package pre-installs the unit to `/usr/lib/systemd/user/`, in which case only the enable step runs). If an engine is already running, enable skips `--now` so no second instance collides with the single-instance lock; the service takes over at next login. `omawall doctor` prints the autostart state too. The unit runs `omawall run` in the foreground with restart-on-failure, gated on `WAYLAND_DISPLAY`; `omawall` must be on the user manager's `PATH` (true for `~/.local/bin` in normal sessions).
+The binary embeds the same unit that `packaging/omawall.service` ships, so this works for **every** install method (release binary, checkout link, cargo, package — the package pre-installs the unit to `/usr/lib/systemd/user/`, in which case only the enable step runs). One nuance: the engine starts *staged* behind Omarchy's stock background — run `omawall handoff` once and that consent is remembered (`auto_handoff = true` in config), so from then on autostart/reboots hand the desktop over automatically. `omawall restore` forgets it again. If an engine is already running, enable skips `--now` so no second instance collides with the single-instance lock; the service takes over at next login. `omawall doctor` prints the autostart state too. The unit runs `omawall run` in the foreground with restart-on-failure, gated on `WAYLAND_DISPLAY`; `omawall` must be on the user manager's `PATH` (true for `~/.local/bin` in normal sessions).
 
 Manual equivalent:
 
