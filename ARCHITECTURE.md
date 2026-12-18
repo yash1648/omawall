@@ -1,32 +1,125 @@
-# Architecture
-Use layer-shell directly rather than SCTK's window/input toolkit. EGL can import DRM planes without the extra abstraction of wgpu or an explicit Vulkan swapchain. This is a complexity choice, not a speed claim. Decode only local media via libavformat, libavcodec and libavutil. Prefer the integrated render node driving eDP. The quality clock follows source PTS, not refresh ticks.
+<div align="center">
 
-## Surfaces and event flow
+# 🏗️ Architecture
 
-`display.rs` binds one background layer surface per output. All edges anchored, exclusive zone −1, empty input region, no keyboard interactivity, no toplevel. Configure is acknowledged before the first buffer. Mode and transform give oriented physical dimensions; viewporter maps those pixels to the compositor's logical size. Registry removal retires proxies until EGL cleanup. `wp_presentation` tracks presentations and discards when advertised; at most four feedback requests are in flight per output.
+**One event loop. One pending frame per output. Source timestamps, not refresh ticks.**
 
-`engine.rs` runs one `ppoll` loop over Wayland, a Unix listener, signalfd, Hyprland event socket, power uevents and logind. A source deadline does not authorize a commit while the previous callback is outstanding. A callback alone never advances the source clock. Video is scheduled from normalized timestamps and frame durations, including loop offsets; missing/repeated PTS use the last duration or guessed cadence. No sleep loop, interpolation, audio, or automatic quality cap. One pending sample per output. A still drops its decoder, performs one swap and waits for changes. Pauses offset the clock rather than seeking over unseen content. Drivers and codecs may use worker threads. Synchronous file/decode operations can stall other outputs or IPC on slow storage.
+[Surfaces & event flow](#-surfaces--event-flow) · [Graphics & media](#-graphics--media) · [Color](#-color) · [Resource policy](#-resource-policy) · [Omarchy integration](#-omarchy-integration) · [Trust model](#-trust-model) · [Dependencies](#-dependencies--references)
 
-`policy.rs` queries Hyprland snapshots on relevant socket2 changes, not focus polling. It checks internal fullscreen state and monitor/workspace membership, not arbitrary window opacity or every possible occlusion. DPMS uses wlr output power. Missing event sources fail open. Absence of frame callbacks provides additional backpressure, not a guarantee of invisibility. Pause retains decoder state and textures for continuity. Source changes discard the pending frame and decoder, reuse the renderer, and trim free heap pages. No timed deep unload. New monitors can have independent clocks and power states. This build does **not** share identical decoders across outputs: the measured extra cost is documented. Sharing without allowing a hidden or slow monitor to stall other outputs remains open.
+</div>
 
-## Graphics and media
+---
 
-`egl.rs` owns a GLES3 context and per-output Wayland EGL windows. On this hybrid system Mesa's GLVND vendor is selected before initialization unless the environment has an explicit vendor override. Auto VA-API requires one unambiguous AMD render node, discovered via sysfs rather than a hard-coded index. This heuristic is verified for the present AMD-connected panel, not all multi-GPU configurations. No NVDEC, CUDA probing or automatic NVIDIA fallback.
+## 🧱 Design principles
 
-`decoder.rs` opens local regular files through a held descriptor, disallows secondary demuxer opens and limits probe size, streams, file size and pixels. The FFmpeg libraries decode video only. The VA-API path requests DRM PRIME mappings; `render.rs` imports the two planes as EGLImages and rebinds reusable GL textures. The current mapped frame is retained by ownership until replacement. EGL images are destroyed after binding. This avoids CPU RGBA staging, not proof of zero internal driver copies. Unavailable VA-API or initial import falls back to software YUV. `glTexSubImage2D` respects stride and reuses storage. Initial errors are reported; midstream failures stop the affected source, not a retry loop.
+| Principle | In practice |
+|---|---|
+| **Optimize the engine, not the video** | Quality mode never downscales, caps, or skips. Efficiency comes from hardware decode, zero-copy import, and suspension — never from degrading the source |
+| **Event-driven everything** | A single `ppoll` loop over Wayland, signals, IPC, Hyprland socket2, power uevents and logind. No polling threads, no sleep loops, no async runtime |
+| **Smallest mechanism that works** | Direct `wayland-client` + EGL/GLES instead of SCTK windows, wgpu, or a Vulkan swapchain. A complexity choice, not a speed claim |
+| **Bounded by construction** | One pending sample per output · ≤4 presentation-feedback requests in flight · capped file sizes, dimensions, queues and IPC messages |
+| **Fail loudly, degrade never** | Media/driver errors surface in `status`. Nothing silently lowers quality to hit a budget |
 
-The fragment shader handles limited/full range, BT.601, BT.709 and BT.2020 non-constant-luminance matrices. Unspecified matrix defaults to 709 above 576 lines and 601 otherwise. Sample aspect is respected. Hardware linear filtering is used for scaling; there is no Lanczos pass. No ICC transform, chroma-siting correction, display-matrix metadata rotation, HDR mastering pipeline or gamut mapping. Matrix conversion alone is not color management. A 10-bit source can use P010 or planar 10-bit input; the tested output is 8-bit SDR. PQ and HLG are refused. Color management protocol availability does not imply HDR output support.
+## 🪟 Surfaces & event flow
 
-`images.rs` uses the Rust `image` crate with only PNG, JPEG, GIF and WebP. Animated streams are iterated and reopened at EOF, not predecoded. Static images convert to RGBA8 once. Input images are bounded to 512 MiB and 8192×4320 pixels by area. Video is bounded to 32 GiB and the same pixel area. Decoder-internal allocations and driver memory aren't hard process limits. Use trusted local media; native decoders run in-process, not sandboxed. Optional procedural shaders accept a bounded data format, not arbitrary GLSL.
+**[`src/display.rs`](src/display.rs)** binds one background layer per output:
 
-## Integration and trust
+- Anchored to all edges · exclusive zone `-1` · **empty input region** · no keyboard interactivity · no toplevel — it can never appear in a task switcher or steal focus
+- Configure is acknowledged **before** the first buffer is attached
+- Physical mode + transform give oriented pixel sizes; the viewporter maps them to the compositor's logical size, so fractional scaling and rotation are handled per output
+- Registry removal retires proxies only after EGL cleanup, so hot-unplug can't strand GPU resources
+- `wp_presentation` feedback tracks presented/discarded frames when the compositor advertises it
 
-`ipc.rs` requires a private user runtime directory, verifies owner and mode, holds an advisory file lock, uses a 0600 socket and bounds JSON commands to 8192 bytes. Commands are interpreted as arguments, not evaluated as shell code. TOML is limited to 64 KiB. Runtime changes are volatile. The picker and handoff invoke only fixed Omarchy helpers; paths are not commands. A shell takeover is never implicit.
+**[`src/engine.rs`](src/engine.rs)** runs the loop:
 
-Omarchy 4.6.1-1's `/usr/share/omarchy/shell/plugins/background/Background.qml` exposes `background setSuspended`. The suspended service keeps a transparent Bottom-layer click handler, separate from the background layer. Existing widgets use Bottom, bar Top, notifications Overlay. The initial Hyprland layer snapshot blocks painting over another owner. The handoff only accepts the stock still layer, not `owe-background`. External wallpaper changes after handoff are not arbitrated. `doctor` checked the real layer name; no live handoff was authorized or performed.
+```text
+ppoll ──► Wayland events ──► per-output policy ──► due? ──yes──► decode ─► upload ─► draw ─► swap ─► request frame cb
+  ▲            │                  │                    no ▲
+  └── IPC ─────┘                  └── next deadline ────────┘
+```
 
-## Dependencies and sources
+- A **deadline** says when a frame is due; a **frame callback** says when the compositor can take the next one. Neither substitutes for the other — a commit never happens while the previous callback is outstanding, and a callback alone never advances the source clock
+- Video is scheduled from normalized PTS + frame durations, including loop offsets. Missing/repeated timestamps fall back to the last duration or guessed cadence
+- A still image decodes **once**, swaps once, drops its decoder, and waits for changes — scrolling the desktop costs nothing
+- Pauses **offset the clock** instead of seeking: on resume, playback continues where it left off rather than racing through missed frames
+- Drivers/codecs may spawn worker threads internally; synchronous decode on slow storage can stall other outputs — there is no thread-per-output scheduler
 
-Rust dependencies: `wayland-client`/`wayland-backend` for dispatch and native handles, `wayland-protocols` and `-wlr` for generated protocols, `wayland-egl` for the native window, `glow` for GLES dispatch, `image`, `serde`/`toml`/`serde_json` for typed input and IPC, `libc` for Linux APIs and `anyhow` for contextual errors. Build-only `bindgen` uses Clang and the installed FFmpeg headers. The release ELF directly links libwayland-client, libwayland-egl, libEGL, libsystemd (sd-bus), libavformat, libavcodec, libavutil, libc and compiler runtime. Distribution multimedia libraries can transitively load X-related libraries; Omawall uses no X connection or X11 API.
+## 🎬 Graphics & media
 
-References: [Wayland client](https://docs.rs/wayland-client/), [layer-shell XML](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-layer-shell-unstable-v1.xml), [Hyprland IPC](https://wiki.hypr.land/IPC/), [FFmpeg hardware context](https://ffmpeg.org/doxygen/trunk/hwcontext_8h.html), installed `/usr/include/libav*` and `/usr/share/wayland-protocols`.
+**[`src/egl.rs`](src/egl.rs)** owns one GLES 3 context with a Wayland EGL window per output. On hybrid systems the Mesa GLVND vendor is selected before init (unless the environment overrides it) so the display-driving GPU is used. Auto VA-API requires **one unambiguous AMD render node**, discovered via sysfs — never a hard-coded index. No NVDEC, no CUDA probing, no automatic NVIDIA fallback.
+
+**[`src/decoder.rs`](src/decoder.rs)** decodes video in-process via FFmpeg's `libavformat`/`libavcodec`/`libavutil` (bindings generated by `build.rs` from the installed headers):
+
+- Opens local regular files through a held descriptor; secondary demuxer opens are denied (`io_open` fails closed)
+- Bounds probe size, stream count, file size (32 GiB) and pixels (8192×4320 area)
+- VA-API path maps frames to **DRM PRIME**; **[`src/render.rs`](src/render.rs)** imports the two planes as EGLImages and rebinds reusable GL textures — avoiding CPU RGBA staging entirely (driver-internal copies may still exist; that is not claimed as zero)
+- The currently displayed mapped frame is kept alive by ownership until its replacement is bound; EGLImages are destroyed right after binding
+- Unavailable VA-API or a failed first import falls back to **software YUV** (`glTexSubImage2D`, stride-aware, reused storage). Midstream failures stop that output with a reported error — no retry storm
+
+**[`src/images.rs`](src/images.rs)** uses the Rust `image` crate restricted to PNG/JPEG/GIF/WebP. Animations stream frame-by-frame and reopen at EOF — never pre-decoded. Static images convert to RGBA8 once. Inputs are capped at 512 MiB / 8192×4320.
+
+**[`src/playback.rs`](src/playback.rs)** is the scheduler: timestamped samples, monotonic loop timelines, pause rebasing, and FPS-cap skipping that exists **only** when a non-Quality profile asks for it.
+
+## 🎨 Color
+
+`shaders/wall.frag` converts YUV→RGB on the GPU for limited/full range and **BT.601 / BT.709 / BT.2020 (non-constant-luminance)** matrices; unspecified matrix defaults to 709 above 576 lines, 601 otherwise. Sample aspect ratio is respected; hardware linear filtering does the scaling (no Lanczos pass).
+
+Stated plainly — what this is **not**:
+
+- No ICC profiles, chroma-siting correction, display-matrix rotation, gamut mapping, or HDR mastering pipeline. Matrix conversion alone is not color management
+- 10-bit sources work via P010 / planar 10-bit input, but the tested output path is **8-bit SDR**
+- **PQ and HLG are refused**, not tone-mapped. A compositor advertising `wp_color_manager_v1` does not change this
+
+## 🌙 Resource policy
+
+**[`src/policy.rs`](src/policy.rs)** — event sources only, no focus polling:
+
+| Signal | Source | Effect |
+|---|---|---|
+| Fullscreen app fully covering an output | Hyprland socket2 events → snapshot query | Pause that output's decode + render |
+| Display powered off | `zwlr_output_power_manager_v1` (DPMS) | Freeze submissions; frame counter stops |
+| System suspend | logind `PrepareForSleep` over sd-bus | Pause until wake |
+| On battery | sysfs + netlink uevents | Applies battery FPS cap / optional freeze, per config |
+
+Honest edges:
+
+- Coverage means Hyprland's internal fullscreen bit on the active (or special) workspace — not arbitrary opacity/occlusion detection. **Focus alone never pauses**
+- Missing event sources **fail open** (keep playing). Absence of frame callbacks adds backpressure but is not proof of invisibility
+- Pause retains decoder state and textures for instant, seamless resume. Source changes discard the pending frame/decoder, reuse the renderer, and trim freed heap pages. There is **no timed deep-unload** yet
+- Each output has an independent clock and power state. Identical wallpapers on two monitors are decoded **twice** in this build — shared decoding must prove a hidden/slow output can't stall a visible one before it lands
+
+## 🏠 Omarchy integration
+
+Verified against Omarchy **4.6.1-1**. The stock shell's background plugin
+(`shell/plugins/background/Background.qml`) exposes an IPC method,
+`background setSuspended`, which hides its still layer while keeping a
+transparent desktop-click handler on the Bottom layer. Widgets, bar and
+notifications live on Bottom/Top/Overlay above it.
+
+Omawall's side of the contract:
+
+1. **Startup snapshot** — Hyprland's layer list is inspected once via `j/layers`. If the stock still layer (or **any** other owner, e.g. `owe-background`) is present, `status` reports `blocked_by=<owner>` and sources are staged but never painted. Layer ordering between competing surfaces is never relied upon
+2. **Explicit handoff** — `omawall handoff` requires the stock still layer alone, a configured source on every output, and no errors; only then does it call `setSuspended true`. It applies to **all monitors at once**
+3. **Restoration** — `restore`, graceful stop, SIGINT/SIGTERM, or a failed output after handoff all call `setSuspended false`. `SIGKILL` cannot be handled; the manual recovery command is documented in the [README](README.md#-omarchy-handoff--read-this-first)
+4. **Theme following** — `omawall theme` resolves the current Omarchy background symlink; the optional `theme-set` hook keeps it current across theme switches
+
+> [!WARNING]
+> `doctor` confirming the layer name is **not** a verified live handoff. That test requires explicit user consent on a real session — see [PROGRESS.md](PROGRESS.md#-p0--compatibility--correctness).
+
+## 🔒 Trust model
+
+| Surface | Rule |
+|---|---|
+| IPC socket | `0700` runtime dir (owner + mode verified) · `0600` socket · advisory file lock for single-instance · JSON commands capped at 8192 bytes |
+| Configuration | TOML ≤ 64 KiB · unknown keys rejected · values range-checked · paths must be absolute or `~/…` regular files |
+| Media | Local files only · size/pixel/stream caps · no network protocols, no playlist secondary opens · decoders run **in-process** (native-library risk — use trusted media) |
+| Execution | Commands are argv, never shell text. Picker/handoff call only fixed Omarchy helpers. Media and config can never trigger command execution |
+| Shaders | `.owshader` files are bounded *data* (effect, colors, speed, scale) fed to a fixed program — never executable GLSL. See [SECURITY.md](SECURITY.md) |
+
+## 📦 Dependencies & references
+
+Crates: `wayland-client` + `wayland-backend` (dispatch, native handles) · `wayland-protocols` / `-wlr` (generated protocols) · `wayland-egl` · `glow` (GLES dispatch) · `image` (PNG/JPEG/GIF/WebP only) · `serde`/`toml`/`serde_json` · `libc` · `anyhow`. Build-only: `bindgen` + system Clang + FFmpeg 9 headers.
+
+The release ELF links `libwayland-client`, `libwayland-egl`, `libEGL`, `libsystemd` (sd-bus), `libavformat`, `libavcodec`, `libavutil`, `libc` and the compiler runtime. Distribution multimedia libraries may transitively load X-related libraries, but Omawall itself opens **no X connection and uses no X11 API**.
+
+References: [wayland-client docs](https://docs.rs/wayland-client/) · [wlr-layer-shell XML](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-layer-shell-unstable-v1.xml) · [Hyprland IPC wiki](https://wiki.hypr.land/IPC/) · [FFmpeg hwcontext](https://ffmpeg.org/doxygen/trunk/hwcontext_8h.html) · local `/usr/include/libav*` and `/usr/share/wayland-protocols`.

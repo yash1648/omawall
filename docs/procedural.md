@@ -1,25 +1,66 @@
-# Procedural wallpapers
+<div align="center">
 
-Build with `cargo build --release --features procedural`. Pass `gradient`,
-`particles`, `waves`, `noise`, or an absolute path to a `.owshader` file as
-the procedural source. The effects use a rotating color ramp, two layers of
-drifting lights, moving wave contours, or scrolling smooth noise.
+# 🌈 Procedural wallpapers
 
-For example, save this line as `tide.owshader` and supply its full path:
+**GPU effects with zero decode cost — and zero executable shader input.**
+
+</div>
+
+---
+
+Procedural sources are compiled in only with the optional feature — a default build contains none of this code and pays nothing for it:
+
+```sh
+cargo build --release --locked --features procedural
+```
+
+## 🎬 Effects
+
+Pass a preset name as the wallpaper source:
+
+```sh
+omawall set gradient      # rotating color ramp
+omawall set particles     # two layers of drifting lights
+omawall set waves         # moving wave contours
+omawall set noise         # scrolling smooth noise
+```
+
+All presets use colors `061526 → 61DBC0`, speed `1`, scale `1`. Or persist one in config:
+
+```toml
+wallpaper = "waves"
+```
+
+## 🎛️ Custom parameters — `.owshader`
+
+An absolute path to a `.owshader` file carries **data, not code** — exactly five whitespace-separated fields:
+
+| # | Field | Values |
+|---|---|---|
+| 1 | Effect | `gradient` · `particles` · `waves` · `noise` |
+| 2 | Low color | 6 hex RGB digits, no `#` |
+| 3 | High color | 6 hex RGB digits, no `#` |
+| 4 | Speed | `0` (still) – `4` |
+| 5 | Scale | `0.25` – `4` (higher = more detail on screen) |
 
 ```text
 waves 091A28 FFA76C 0.6 1.25
 ```
 
-The five required fields, separated by ASCII whitespace, are:
+```sh
+omawall set /absolute/path/to/tide.owshader
+```
 
-1. Effect name, exactly as listed above.
-2. Low color, six hexadecimal RGB digits without `#`.
-3. High color, same format.
-4. Speed multiplier from 0 (still) through 4.
-5. Pattern scale from 0.25 through 4. Higher values fit more detail on screen.
+## 🔒 Rules & limits
 
-Presets use `061526 61DBC0 1 1`. Files must be regular UTF-8 files up to
-1024 bytes, not symlinks. Extra fields and comments are rejected. Omawall
-reads the file at initialization and sends only validated numbers to a fixed
-GLES3 program. Files cannot supply executable shader code, loops or includes.
+| Rule | Detail |
+|---|---|
+| Regular UTF-8 file | ≤ 1024 bytes, **not** a symlink |
+| Strict parsing | All five fields required; extra fields and comments are rejected |
+| Read once | Parsed and validated at initialization; only numbers reach the shader |
+| Fixed program | Effects render through a built-in GLES3 program — files cannot inject GLSL, loops, or includes |
+
+> [!NOTE]
+> Procedural sources animate on the configured profile's clock like any other source — Quality mode presents them at their built-in rate without caps or skips.
+
+See also: [SECURITY.md](../SECURITY.md) for the trust rationale.

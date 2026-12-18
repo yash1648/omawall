@@ -1,46 +1,115 @@
-# Measurements
-Host: Omarchy, 1920×1080 eDP-1 at 144 Hz, XRGB8888 sRGB. Mesa 26.3.1 Renoir. Direct `vainfo --display drm --device /dev/dri/renderD129` confirmed H.264, HEVC Main/Main10, VP9 profiles 0/2 decode, not AV1. Capability is not playback verification.
+<div align="center">
 
-## 2026-12-18 — private Sway Wayland session
+# 📊 Benchmarks
 
-Real AMD device, headless 1920×1080@144 output, release with `procedural`, synthetic three-second looping H.264 testsrc2, 1 s warmup then 5 s sample. Not a measurement of the live Hyprland desktop or panel. The 4K source is decoded at 3840×2160 and displayed at 1080p. No source quality reduction. Raw [samples](docs/measurements/wayland.txt) and [soak](docs/measurements/soak.txt).
+**Measured, not marketed.** Every number below comes from a real run on real hardware — including the targets we missed.
 
-CPU = process user + system tick deltas divided by elapsed wall time and ticks/sec; 100% means one logical core. Memory in KiB. PSS apportions shared mappings. GPU columns are AMD per-client DRM engine busy-time deltas, not total device utilization. VRAM is driver fdinfo accounting, not total buffer size or dedicated memory on this UMA GPU. Watts are a device-wide hwmon reading, **not** incremental application power.
+[Methodology](#-methodology--read-this-first) · [Results](#-results-2026-12-18) · [Quality checks](#-quality-verification) · [Stability](#-three-minute-stability-run) · [Not yet proven](#%EF%B8%8F-not-yet-proven) · [Reproduce](#-reproduce-it-yourself)
 
-| Workload | CPU % | RSS | PSS | VRAM | decode % | gfx % | W |
+</div>
+
+---
+
+## 🔬 Methodology — read this first
+
+| | |
+|---|---|
+| **Host** | Omarchy · eDP-1 1920×1080 @ 144 Hz · XRGB8888 sRGB · Mesa 26.3.1 (Renoir) |
+| **Session** | Private headless Sway on the **real AMD GPU** — *not* the live Hyprland desktop/panel |
+| **Build** | Release with `procedural` feature |
+| **Media** | Synthetic 3 s looping H.264 `testsrc2`, 1 s warmup + 5 s sample per case |
+| **4K case** | Decoded at 3840×2160, displayed at 1080p — **no quality reduction anywhere** |
+| **Raw data** | [`docs/measurements/wayland.txt`](docs/measurements/wayland.txt) · [`docs/measurements/soak.txt`](docs/measurements/soak.txt) |
+
+**How to read the units:**
+
+- **CPU %** = user+system tick delta ÷ elapsed ÷ ticks/sec → 100% = one logical core
+- **RSS vs PSS** — PSS apportions shared library mappings; it's the fairer footprint number here
+- **GPU columns** — AMD per-client DRM engine busy-time deltas, *not* whole-device utilization
+- **VRAM** — driver fdinfo accounting; on this UMA iGPU there is no dedicated VRAM pool
+- **Watts** — device-wide hwmon reading, **not** incremental application power. Treat as weather, not bill
+
+> [!NOTE]
+> Scenarios ran sequentially in one daemon, so caches and retained driver allocations carry over between rows. Frame counters bracket the sampling windows rather than being captured atomically with CPU ticks.
+
+## 🏆 Results — 2026-12-18
+
+| Workload | CPU % | RSS KiB | PSS KiB | VRAM KiB | decode % | gfx % | W |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Idle | 0.00 | 30492 | 8759 | — | — | — | 10 |
-| PNG | 0.00 | 96228 | 30991 | 2084 | 0 | 0 | 19 |
-| 1080p30 VA | 3.20 | 113516 | 42451 | 2144 | 10.48 | 1.72 | 20 |
-| 1080p60 VA | 6.80 | 113556 | 45712 | 2144 | 19.65 | 3.45 | 10 |
-| 1080p120 VA | 10.60 | 112976 | 42273 | 2140 | 30.04 | 6.72 | 19 |
-| 4K30 VA | 4.40 | 118972 | 51208 | 15404 | 33.41 | 2.50 | 10 |
-| Paused | 0.00 | 113044 | 45302 | 17628 | 0 | 0 | 10 |
-| DPMS off | 0.00 | 113044 | 45274 | 17628 | 0 | 0 | 10 |
-| Ultra Saver, 30→15 | 2.20 | 113184 | 45406 | 17628 | 10.22 | 0.97 | 10 |
-| 1080p30 software | 30.80 | 154344 | 86403 | 16752 | 0 | 2.48 | 24 |
-| Two 1080p30 VA | 6.20 | 128776 | 59959 | 20096 | 21.03 | 3.64 | 33 |
+| Idle | **0.00** | 30,492 | 8,759 | — | — | — | 10 |
+| Static PNG | **0.00** | 96,228 | 30,991 | 2,084 | 0 | 0 | 19 |
+| 1080p30 · VA-API | 3.20 | 113,516 | 42,451 | 2,144 | 10.48 | 1.72 | 20 |
+| 1080p60 · VA-API | 6.80 | 113,556 | 45,712 | 2,144 | 19.65 | 3.45 | 10 |
+| 1080p120 · VA-API | 10.60 | 112,976 | 42,273 | 2,140 | 30.04 | 6.72 | 19 |
+| 4K30 · VA-API | 4.40 | 118,972 | 51,208 | 15,404 | 33.41 | 2.50 | 10 |
+| Paused | **0.00** | 113,044 | 45,302 | 17,628 | 0 | 0 | 10 |
+| Display off (DPMS) | **0.00** | 113,044 | 45,274 | 17,628 | 0 | 0 | 10 |
+| Ultra Saver (30→15 FPS) | 2.20 | 113,184 | 45,406 | 17,628 | 10.22 | 0.97 | 10 |
+| 1080p30 · software | 30.80 | 154,344 | 86,403 | 16,752 | 0 | 2.48 | 24 |
+| Two × 1080p30 · VA-API | 6.20 | 128,776 | 59,959 | 20,096 | 21.03 | 3.64 | 33 |
 
-The single daemon ran these scenarios sequentially, so caches, retained driver allocations and system load affect comparisons. `heap RSS` is resident `[heap]` mapping only, not live allocations. Context switches across threads were zero in the idle, static, paused and DPMS windows. 1080p30 VA recorded 787 voluntary and 3 involuntary switches in 5 s. Switches are not a wakeup counter. Hardware decode costs less CPU than software here, but **missed** the 2% CPU and 50 MiB RSS goals. Idle RSS also missed 15 MiB. The shared-library footprint exists even before EGL initialization; the largest increase occurs when Mesa/EGL and textures initialize. Video adds codec buffers, export/import and driver dispatch per frame. Cost attribution beyond these observations requires a profiler.
+### Honest reading
 
-Quality: no profile skips, no render starts over 8 ms late and no `wp_presentation` discards reported in these short single-output VA tests. Frame counters bracketed the samples rather than being atomically captured with CPU ticks. 1080p30/60/120 counts advanced 150/300/602; 4K30 advanced 150. Mean submission time was 488/509/382/559 µs respectively, excluding decode, not GPU completion. Tests cannot establish absence of physical tearing or occasional stutter. DPMS stopped the counter and wake resumed it. Ultra Saver omits presentations by explicit request, not interdependent decode work.
+- ✅ **Idle, static, paused and display-off are genuinely 0.00% CPU with zero context switches** in their windows. DPMS froze the frame counter and wake resumed it.
+- ✅ **Hardware decode crushes software** (3.2% vs 30.8% CPU for the same 1080p30 stream) and adds no presentation skips.
+- ⚠️ **Missed targets:** 1080p30 CPU wants <2% (got 3.20%), video RSS wants <50 MiB (got ~111 MiB), idle RSS wants <15 MiB (PSS 8.6 MiB ✓, RSS 29.8 MiB ✗). The shared-library footprint exists before EGL init; the big jump is Mesa/EGL + texture setup, then codec buffers and driver dispatch per frame. Attribution beyond that needs a profiler — see the backlog in [PROGRESS.md](PROGRESS.md#-p1--cpu--memory-optimization).
+- ⚠️ Paused/DPMS-off retain ~44 MiB PSS by design (instant resume). Deep-idle release is future work, not a hidden trick.
+- 1080p30 recorded 787 voluntary + 3 involuntary context switches in 5 s. Switches are **not** a wakeup counter — don't read them as one.
 
-Separate three-minute run before presentation telemetry: six 30 s intervals, 2.97–3.23% CPU, stable RSS 113824 KiB, `[heap]` 20512 KiB and 19 FDs at all six endpoints. Startup command returned in 82 ms once, not time to first displayed frame. No growth detected in this interval; not a leak proof. The daemon's open DRM descriptors pointed to renderD129. NVIDIA runtime status was already active before sampling and stayed active: no evidence of Omawall opening that GPU, but no suspended-to-active experiment.
+## 🎨 Quality verification
 
-### Verification scope
+| Check | Result |
+|---|---|
+| Static PNG capture vs source (`grim`) | **RMSE 0** — pixel-exact |
+| SMPTE bars (24 FPS BT.709 H.264) vs mpv 0.42 offline frame | RMSE **0.00942093** — close, different conversion paths, **not lossless**, not a physical-display comparison |
+| 10-bit P010 sample | Exercised on the SDR path |
+| HEVC MKV · VP9 WebM (640×360/24) | VA-API ✅, 49 submissions / 2 s |
+| AV1 WebM | Software decoder (no AV1 profile in this VA stack) ✅ |
+| GIF / animated WebP | 21 submissions / 2 s each, looped across EOF |
+| Procedural `waves` preset | Rendered ✅ |
+| Quality-mode skips / `wp_presentation` discards (short VA runs) | **none** |
+| Frame counts in 5 s windows | 1080p30 → 150 · 60 → 300 · 120 → 602 · 4K30 → 150 |
+| Mean submit time (excl. decode, excl. GPU completion) | 488 / 509 / 382 / 559 µs respectively |
 
-* Captured a static 1920×1080 PNG via grim and compared to source: normalized RMSE 0. Relative to mpv 0.42.0's offline `--vo=image --vo-image-format=png --frames=1` output, a 24 FPS BT.709 SMPTE HD bars H.264 capture had normalized RMSE **0.00942093**. Different conversion and sampling paths; not an identical physical display comparison. Not lossless. A 10-bit sample exercised P010 on the SDR path. No HDR claim.
-* HEVC MKV and VP9 WebM at 640×360/24 used VA-API, AV1 WebM used software; each reached 49 submissions in the two-second smoke run. Two-frame GIF/WebP animations each reached 21. The preset waves shader also rendered. Animated and video loops ran across EOF.
-* Fullscreen test uses a real Sway surface and simulated Hyprland socket events. Nested Hyprland could not start on this Sway version (`xdg_wm_base` v6 requested, v5 offered). The real Hyprland `doctor` confirmed a layer-shell output and `omarchy-background`. No live takeover, real fullscreen, battery transition, suspend, display colorimeter, 8K or multi-hour validation. `mpvpaper`, `swww`, and `hyprpaper` were absent; no comparative ranking. No `perf`, heaptrack, Valgrind or powertop data.
-* Compiler experiment, identical 1080p30 VA stream for 10 s each: standard release 3776312 bytes, 3.10% CPU, 114552 KiB RSS; fat LTO, one codegen unit, abort and strip 2139792 bytes, 3.30%, 114328 KiB. Both submitted 300 frames during the interval. Not statistically significant. Kept default release with unwinding for cleanup.
+These tests cannot prove absence of tearing or occasional stutter on a physical panel, and there is **no HDR claim**.
 
-### Reproduce
+## 🧪 Three-minute stability run
 
-Requires Sway, swaymsg, Mesa, FFmpeg CLI for **fixture generation only**, a verified AMD node and no root. The script creates its own private display and retains results in `target/bench.*`.
+Separate run, six consecutive 30 s intervals of looping 1080p30 VA-API:
+
+- CPU held at **2.97–3.23%** · RSS pinned at **113,824 KiB** · heap RSS 20,512 KiB · **19 FDs at every endpoint**
+- Startup command returned in 82 ms once (process spawn, *not* time-to-first-frame)
+- No growth detected in 3 minutes — **not** a leak proof; multi-hour runs are still owed
+- Daemon's DRM descriptors pointed only at the AMD node. NVIDIA runtime status was already `active` before sampling and stayed there: no evidence Omawall opened it, but no suspended→active experiment was run
+
+### Compiler experiment (same stream, 10 s each)
+
+| Build | Binary | CPU | RSS KiB | Frames |
+|---|---:|---:|---:|---:|
+| Default release | 3,776,312 B | 3.10% | 114,552 | 300 |
+| Fat LTO · 1 codegen unit · abort · strip | 2,139,792 B | 3.30% | 114,328 | 300 |
+
+Smaller, not faster — difference is noise. Kept the default release profile (unwinding kept for cleanup) rather than chasing bytes.
+
+## ⚠️ Not yet proven
+
+- Live Omarchy handoff/restore, real fullscreen coverage, physical suspend/resume, battery transitions
+- Suspended-NVIDIA behavior · 8K playback · multi-hour leak profiling
+- Nested Hyprland under this Sway (protocol version mismatch: Hyprland wanted `xdg_wm_base` v6, Sway offered v5)
+- Comparisons vs `mpvpaper` / `swww` / `hyprpaper` — none are installed; **no ranking is claimed**
+- `perf` / heaptrack / Valgrind / powertop profiles — not captured
+
+## ▶️ Reproduce it yourself
+
+Needs Sway, swaymsg, Mesa, FFmpeg CLI (**fixture generation only** — playback never shells out), your verified AMD render node, and no root. Results land in `target/bench.*`:
 
 ```sh
 cargo build --release --locked --all-features
 AMD_NODE=/dev/dri/renderD129 SECONDS_PER_CASE=5 SOAK_SECONDS=15 bash benches/wayland.sh
-# For extended observation increase SOAK_SECONDS, or repeat on an existing daemon:
+
+# …or sample an already-running daemon, repeatedly:
 for i in {1..6}; do target/release/omawall benchmark 30; done
 ```
+
+> [!WARNING]
+> The script creates its **own private display**. Never point it — or any test above — at your live session. See [CONTRIBUTING.md](CONTRIBUTING.md#-protect-the-users-desktop) for the isolation rules.

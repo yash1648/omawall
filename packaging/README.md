@@ -1,26 +1,46 @@
-# Optional installation
+<div align="center">
 
-Choose one method. Neither starts Omawall or edits your configuration.
+# 📦 Packaging
 
-* **Checkout link:** From the repository root, run `cargo build --release --locked`
-  and then `packaging/install.sh`. This links `~/.local/bin/omawall` to the
-  release binary. Keep the checkout in place; rebuilding replaces the binary.
-  Run `packaging/uninstall.sh` from the same checkout to remove only that link.
-  Both scripts accept an absolute `PREFIX` (default `~/.local`) and a staging
-  root `DESTDIR`. Use the same values for removal.
-* **Arch package:** Run `makepkg` inside `packaging/` with the local source
-  tree present. Use your package manager for installation and removal.
-  The package supplies a disabled user unit and examples under
-  `/usr/share/omawall/examples/`.
+**Reversible by design. Nothing here enables a service, starts the engine, or edits your configuration.**
 
-For autostart, choose **one** Hyprland snippet matching your configuration
-format or the systemd user unit. The unit needs `WAYLAND_DISPLAY` and a
-`PATH` containing `omawall` in the user manager environment. With the link
-method the unit is only a template in this directory.
+*The full walkthrough — requirements, first run, autostart, updates, troubleshooting — lives in [INSTALLATION.md](../INSTALLATION.md). This file covers the packaging specifics.*
 
-To follow Omarchy theme changes, use `theme-set` as a separate hook named
-`~/.config/omarchy/hooks/theme-set.d/omawall` if that name is unused.
-It sends `omawall theme` to an already running engine.
+</div>
 
-Before uninstalling, undo only the snippets or hook you added, disable the
-unit if you enabled it, and stop Omawall. No script removes user data.
+---
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `PKGBUILD` | Arch package: `omawall`, `omawall.service` (user unit, disabled by default), examples under `/usr/share/omawall/examples/` |
+| `install.sh` / `uninstall.sh` | Checkout-link installer — symlinks the release binary, refuses to overwrite or remove anything that isn't its own link |
+| `omawall.service` | Foreground `omawall run` user unit with restart-on-failure |
+| `theme-set` | Omarchy theme-switch hook: forwards `omawall theme` to a running engine |
+| `hyprland.conf` · `hyprland.lua` | Autostart snippets matching each Hyprland config format — pick **one**, or use the service |
+
+## Quick reference
+
+```sh
+# Checkout-link install (from the repository root, after cargo build --release --locked)
+packaging/install.sh                        # link ~/.local/bin/omawall → target/release/omawall
+packaging/uninstall.sh                      # same PREFIX/DESTDIR if you customized them
+
+# Arch package (builds locally from this checkout — nothing is uploaded)
+cd packaging && makepkg -si                 # install
+sudo pacman -Rns omawall                    # remove
+```
+
+- Both scripts accept an absolute `PREFIX` (default `~/.local`) and a staging root `DESTDIR`; removal needs the **same** values
+- The link method leaves the checkout in place — the binary is rebuilt in situ, so keep the tree where it is
+- The systemd unit needs `WAYLAND_DISPLAY` and a `PATH` containing `omawall` in the user-manager environment; with the link method the unit in this directory is a template to copy, not an installed file
+- For the theme hook, place `theme-set` at `~/.config/omarchy/hooks/theme-set.d/omawall` **only if that name is unused**
+
+## Before uninstalling
+
+1. Undo only what you added: Hyprland snippet, theme hook, or `systemctl --user disable omawall`
+2. Stop the engine — `omawall restore` if you handed off, else `omawall stop`
+3. Remove via your install method (table above)
+
+No script removes your config (`~/.config/omawall/`), wallpapers, or any file it didn't create.
