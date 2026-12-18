@@ -1,0 +1,27 @@
+# Local checkout only: run makepkg from packaging/.
+pkgname=omawall
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Wayland wallpaper engine for Omarchy'
+arch=('x86_64')
+license=('MIT')
+depends=('ffmpeg' 'gcc-libs' 'glibc' 'libglvnd' 'systemd-libs' 'wayland')
+makedepends=('cargo' 'clang' 'pkgconf')
+optdepends=('mesa: Mesa EGL driver for AMD and Intel graphics')
+
+build() {
+    cargo build --release --locked --manifest-path "$startdir/../Cargo.toml" \
+        --target-dir "$srcdir/target"
+}
+
+check() {
+    cargo test --release --locked --manifest-path "$startdir/../Cargo.toml" \
+        --target-dir "$srcdir/target"
+}
+
+package() {
+    install -Dm755 "$srcdir/target/release/omawall" "$pkgdir/usr/bin/omawall"
+    install -Dm644 "$startdir/../LICENSE" "$pkgdir/usr/share/licenses/omawall/LICENSE"
+    install -Dm644 "$startdir/omawall.service" "$pkgdir/usr/lib/systemd/user/omawall.service"
+    install -Dm644 -t "$pkgdir/usr/share/omawall/examples" "$startdir"/{theme-set,hyprland.conf,hyprland.lua}
+}

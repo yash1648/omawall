@@ -1,0 +1,13 @@
+[Unit]
+Description=Omawall Wayland wallpaper engine
+PartOf=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/env omawall run
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=graphical-session.target
