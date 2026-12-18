@@ -13,6 +13,13 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.6] — 2026-12-18
+
+### Fixed
+
+- **Cached DMA-BUF plane texture binding** — `Renderer::bind()` now resolves the active cached EGLImage texture via `texture_for_plane()` instead of binding the empty fallback texture (which caused VA-API video to render solid green), and destroys the EGLImage if `create_texture()` fails
+- **Engine, audio, display, playback, and config hardening** — bind GL context before dropping shared groups, clamp negative `wl_output` mode sizes, destroy temporary color-management image descriptions, handle audio `EOF`/`extended_data`, guard `setup` picker against `0`, and preserve unreadable configs and reload epochs
+
 ## [0.2.5] — 2026-12-18
 
 ### Fixed
@@ -115,7 +122,8 @@ First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprlan
 - No shared decoding across monitors; no deep-idle resource release
 - Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
 
-[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/yash1648/omawall/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/yash1648/omawall/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/yash1648/omawall/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/yash1648/omawall/compare/v0.2.2...v0.2.3
