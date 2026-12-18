@@ -213,11 +213,15 @@ impl Playback {
     ) -> Result<()> {
         let pos = self.clock.last_pts.unwrap_or_default();
         let mut fresh = Self::open(spec, node, nvdec, audio)?;
+        let mut epoch = pos;
         match &mut fresh.reader {
             Reader::Video(decoder) => {
                 fresh.pending = None;
                 decoder.seek_to(pos)?;
                 fresh.pending = fresh.reader.next()?;
+                if let Some(sample) = &fresh.pending {
+                    epoch = sample.pts();
+                }
             }
             Reader::Image(_) => {
                 let mut steps = 0;
@@ -226,10 +230,19 @@ impl Playback {
                     ensure!(steps <= 1_000_000, "animation resume position too far");
                     fresh.pending = fresh.reader.next()?;
                 }
+                if let Some(sample) = &fresh.pending {
+                    epoch = sample.pts();
+                }
             }
-            _ => {}
+            #[cfg(feature = "procedural")]
+            Reader::Shader(_, t) => {
+                *t = pos;
+                fresh.pending = Some(Sample::Shader(pos));
+                *t += Duration::from_nanos(33_333_333);
+            }
+            Reader::Still => {}
         }
-        fresh.clock.epoch = pos;
+        fresh.clock.epoch = epoch;
         fresh.released = false;
         *self = fresh;
         Ok(())
@@ -347,5 +360,30 @@ mod tests {
         };
         assert!(!c.skip(Duration::from_nanos(1), None, 1.));
         assert!(c.skip(Duration::from_millis(16), Some(30), 1.));
+    }
+    #[test]
+    fn reload_preserves_animation_position_and_epoch() -> Result<()> {
+        let gif = b"GIF89a\x01\0\x01\0\xf0\0\0\xff\0\0\0\0\0\
+            !\xf9\x04\0\x03\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0\
+            !\xf9\x04\0\x07\0\0\0,\0\0\0\0\x01\0\x01\0\x80\0\0\xff\0\0\0\x02\x02D\x01\0;";
+        let path = std::env::temp_dir().join(format!("omawall-reload-{}.gif", std::process::id()));
+        std::fs::write(&path, gif)?;
+        let spec = path.to_string_lossy().into_owned();
+        let res = (|| -> Result<()> {
+            let mut pb = Playback::open(&spec, None, false, false)?;
+            // Simulate having presented frame 0 (pts=0) and frame 1 (pts=30ms).
+            pb.clock.last_pts = Some(Duration::from_millis(25));
+            pb.unload();
+            assert!(pb.released);
+            pb.reload(&spec, None, false, false)?;
+            assert!(!pb.released);
+            // Fast-forward landed on frame 1 (pts=30ms >= 25ms) and aligned epoch to 30ms.
+            let pending_pts = pb.pending.as_ref().map(Sample::pts);
+            assert_eq!(pending_pts, Some(Duration::from_millis(30)));
+            assert_eq!(pb.clock.epoch, Duration::from_millis(30));
+            Ok(())
+        })();
+        let _ = std::fs::remove_file(&path);
+        res
     }
 }

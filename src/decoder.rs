@@ -555,7 +555,7 @@ impl Decoder {
             let frame = Frame::new()?;
             loop {
                 let got = avcodec_receive_frame(self.audio_codec, frame.ptr);
-                if got == -libc::EAGAIN {
+                if got == -libc::EAGAIN || got == EOF {
                     break;
                 }
                 check(got, "decoding audio")?;
@@ -603,11 +603,16 @@ impl Decoder {
             let estimate = swr_get_out_samples(out.swr, f.nb_samples).max(0) as usize;
             let mut data = vec![0u8; estimate * 4];
             let out_ptr = data.as_mut_ptr();
+            let in_ptr = if f.extended_data.is_null() {
+                f.data.as_ptr()
+            } else {
+                f.extended_data
+            };
             let converted = swr_convert(
                 out.swr,
                 std::ptr::addr_of!(out_ptr),
                 estimate as i32,
-                f.data.as_ptr().cast::<*const u8>(),
+                in_ptr.cast::<*const u8>(),
                 f.nb_samples,
             );
             ensure!(converted >= 0, "resampling audio failed ({converted})");

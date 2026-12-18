@@ -217,10 +217,9 @@ pub fn nvidia_node() -> Option<PathBuf> {
     let first = candidates.next()?;
     candidates.next().is_none().then_some(first)
 }
-/// Replace (or insert) a top-level boolean key. Insertions go before the
-/// first table section so the key stays top-level.
-pub fn set_bool_in_text(text: &str, key: &str, value: bool) -> String {
-    let line = format!("{key} = {value}");
+/// Replace (or insert) a top-level key with `line`. Insertions go before
+/// the first table section so the key stays top-level.
+pub fn set_key_in_text(text: &str, key: &str, line: String) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut done = false;
     let mut inserted = false;
@@ -249,19 +248,39 @@ pub fn set_bool_in_text(text: &str, key: &str, value: bool) -> String {
     joined
 }
 
+/// Replace (or insert) a top-level boolean key. Insertions go before the
+/// first table section so the key stays top-level.
+pub fn set_bool_in_text(text: &str, key: &str, value: bool) -> String {
+    set_key_in_text(text, key, format!("{key} = {value}"))
+}
+
+fn read_optional_config(path: &Path) -> Result<String> {
+    match fs::read_to_string(path) {
+        Ok(s) => Ok(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Atomically update `loc` via tmp+rename, propagating read errors other than
+/// `NotFound` so an unreadable or non-UTF-8 config is never clobbered.
+pub fn update_config_file_at(loc: &Path, update: impl FnOnce(&str) -> String) -> Result<()> {
+    if let Some(parent) = loc.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let text = read_optional_config(loc)?;
+    let updated = update(&text);
+    let tmp = loc.with_extension("toml.tmp");
+    fs::write(&tmp, updated)?;
+    fs::rename(&tmp, loc)?;
+    Ok(())
+}
+
 /// Persist auto_handoff consent to config.toml (atomic tmp+rename). Only
 /// called from the engine after an explicit handoff/restore succeeds.
 pub fn persist_auto_handoff(value: bool) -> Result<()> {
     let loc = location()?;
-    if let Some(parent) = loc.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let text = fs::read_to_string(&loc).unwrap_or_default();
-    let updated = set_bool_in_text(&text, "auto_handoff", value);
-    let tmp = loc.with_extension("toml.tmp");
-    fs::write(&tmp, updated)?;
-    fs::rename(&tmp, &loc)?;
-    Ok(())
+    update_config_file_at(&loc, |text| set_bool_in_text(text, "auto_handoff", value))
 }
 
 pub fn amd_node() -> Option<PathBuf> {
@@ -324,6 +343,27 @@ mod tests {
         assert!(parsed.nvdec_enabled());
         let plain: Config = toml::from_str("profile=\"quality\"").unwrap();
         assert!(!plain.use_nvdec && !plain.nvdec_enabled());
+    }
+    #[test]
+    fn update_config_file_preserves_unreadable_and_creates_missing() -> Result<()> {
+        let dir = env::temp_dir().join(format!("omawall-cfg-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let loc = dir.join("config.toml");
+
+        // Missing file is created cleanly.
+        update_config_file_at(&loc, |t| set_bool_in_text(t, "auto_handoff", true))?;
+        assert_eq!(fs::read_to_string(&loc)?, "auto_handoff = true\n");
+
+        // Non-UTF-8 file returns Err and is NOT overwritten.
+        let bad = [0xff, 0xfe, 0xfd];
+        fs::write(&loc, bad)?;
+        assert!(
+            update_config_file_at(&loc, |t| set_bool_in_text(t, "auto_handoff", false)).is_err()
+        );
+        assert_eq!(fs::read(&loc)?, bad);
+
+        fs::remove_dir_all(&dir)?;
+        Ok(())
     }
     #[test]
     fn invalid_settings() {
