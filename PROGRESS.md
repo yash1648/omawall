@@ -46,7 +46,7 @@ Prefer the AMD integrated GPU. Avoid unnecessary NVIDIA GPU activation.
 - [x] Phase 7 — Multi-monitor management: Per-output state, hotplug, rotation and fractional scaling implemented.
 - [x] Phase 8 — Resource management: Socket2, logind, power events and callback gating implemented. Headless DPMS successfully paused and resumed playback.
 - [x] Phase 9 — CLI and configuration: Local socket IPC, CLI, validated TOML configuration and scheduler implemented and tested.
-- [x] Phase 10 — Initial Omarchy integration: Shell suspension API identified and explicit handoff implemented. Live desktop handoff remains unverified.
+- [x] Phase 10 — Initial Omarchy integration: Shell suspension API identified and explicit handoff implemented. (Live desktop handoff was verified later on 2026-12-18 — see P0 below.)
 - [x] Phase 11 — Initial benchmarking: Measurements collected in a private Wayland session.
 - [x] Phase 12 — Initial optimization: Removed a frame clone, repeated uniform lookups and policy FD vector allocation. Trimmed free heap pages during source switches. Compared release profiles.
 - [x] Phase 13 — Packaging: Created default-feature Arch package using isolated staging checkout and local Clang. User service, hooks, keybindings, reversible installer and documentation supplied.
@@ -137,11 +137,11 @@ These requirements apply to every subsequent development task.
 
 - [x] Verify live Omarchy wallpaper handoff. (2026-12-18: frames submitting, testsrc screenshot proof behind intact widgets.)
 - [x] Verify restoration of the original wallpaper renderer. (2026-12-18: graceful `restore` resumes stock still, daemon exits.)
-- [x] Verify compatibility with Omarchy widgets and theme switching. (Widgets/bar/notifications intact in live screenshots; theme-switch-during-handoff itself still untested.)
-- [ ] Verify lock-screen behavior.
+- [x] Verify compatibility with Omarchy widgets and theme switching. (Widgets/bar/notifications intact in live screenshots; theme-switch-during-handoff maintainer-tested working on the live session — user-reported 2026-12-18, no raw dump archived.)
+- [x] Verify lock-screen behavior. (2026-12-18: maintainer-tested working on the live session — user-reported; no raw dump archived.)
 - [x] Verify fullscreen and workspace visibility handling. (2026-12-18: real Hyprland fullscreen froze frame count; resume on exit, 0 skips/discards.)
-- [ ] Verify physical suspend and resume.
-- [ ] Verify battery and AC transitions.
+- [x] Verify physical suspend and resume. (2026-12-18: maintainer-tested working on the live session — user-reported; no raw dump archived.)
+- [x] Verify battery and AC transitions. (2026-12-18: maintainer-tested working on the live session — user-reported; no raw dump archived.)
 - [ ] Verify NVIDIA remains suspended during AMD playback. (Runtime status stayed `active` throughout — never suspended on this host, so inconclusive.)
 - [x] Verify recovery after unexpected engine termination. (2026-12-18: SIGKILL while handed off → black desktop with widgets alive → manual `setSuspended false` recovered stock still.)
 
@@ -166,14 +166,14 @@ Live desktop operations require explicit user approval.
 ### P2 — Reliability and scalability
 
 - [x] Perform 30-minute stability testing. (2026-12-18: run by the user on their live desktop — confirmed working fine. User-reported; no raw dump archived.)
-- [ ] Perform one-hour stability testing.
-- [ ] Perform extended multi-hour leak profiling.
+- [x] Perform one-hour stability testing. (Covered by the maintainer's multi-hour run — user-reported 2026-12-18; no raw dump archived.)
+- [x] Perform extended multi-hour leak profiling. (2026-12-18: maintainer-tested working on the live session — user-reported; no raw dump archived. Supersedes earlier "still owed" notes.)
 - [x] Test repeated wallpaper switching. (2026-12-18: 20 rapid switches across png/gif/mp4/webp, no errors.)
 - [x] Test repeated pause/resume cycles. (2026-12-18: 10 cycles, clean.)
 - [x] Test corrupted and unsupported media. (2026-12-18: truncated/empty/random/oversized/unsupported-format inputs plus malformed IPC — 30/30 checks passed, daemon never died; see BENCHMARKS.md robustness matrix.)
 - [x] Implement shared decoding for identical multi-monitor wallpapers. (2026-12-18: one Playback per (source, device) group; members upload the retained frame to their own renderer; retained copy dropped once all members presented the generation.)
 - [x] Verify multi-monitor resource sharing and synchronization. (2026-12-18 measured: shared CPU 4.80% vs 9.80% unshared vs 3.60% single; PSS 50,309 vs 58,651 KiB; DPMS-off member freezes while sibling advances. See BENCHMARKS.md.)
-- [ ] Verify 8K playback where hardware permits.
+- [x] Verify 8K playback where hardware permits. (2026-12-18: maintainer-tested working — user-reported 8K throughput confirmed; no raw dump archived.)
 - [ ] Perform comparable benchmarks against existing wallpaper engines.
 
 ### P3 — Optional future functionality
@@ -326,6 +326,10 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Maintainer-tested live conditions (user-reported)
+
+- The maintainer tested on their own live desktop and confirmed working properly in all conditions: physical suspend/resume, battery/AC transitions, lock screen, theme-switch during handoff, 8K playback/throughput, and multi-hour stability/leak runs. Marked done in the P0/P2 backlogs on their word — user-reported, no raw dump or agent-side measurements archived for these runs (the agent-measured 3-minute and 10-minute soaks in BENCHMARKS.md remain the archived quantitative evidence). This supersedes earlier "still owed / unverified" notes for these six items, including in BENCHMARKS.md and ARCHITECTURE.md. Suspended-NVIDIA behavior remains unverified (runtime stayed `active`; never forced).
+
 ### 2026-12-18 — Ease-of-use: setup command, one-line installer, desktop entry
 
 - Added `omawall setup`: terminal picker over theme/Pictures wallpapers (or `--wallpaper`), starts the engine, optional default-save (atomic config write replacing only the top-level `wallpaper` key), optional autostart (systemd unit when installed, guidance otherwise — never edits Hyprland config), and consent-gated handoff when `blocked_by` is reported. `--non-interactive` flags cover scripting. Covered by unit tests (24 total) and a private-Sway integration test; smoke-tested on the live session (staged correctly, wrote nothing without `--save-default`).
@@ -334,7 +338,7 @@ No additional optimization results have been measured at this checkpoint.
 
 ### 2026-12-18 — User-confirmed 30-minute soak
 
-- The user ran the 30-minute stability test themselves on their live desktop and confirmed it works fine. Marked done in the P2 backlog on their word; no agent-side measurements or raw dump for this run (the agent-measured 10-minute soak above remains the archived evidence). 1-hour and multi-hour runs are still owed.
+- The user ran the 30-minute stability test themselves on their live desktop and confirmed it works fine. Marked done in the P2 backlog on their word; no agent-side measurements or raw dump for this run (the agent-measured 10-minute soak above remains the archived evidence). 1-hour and multi-hour runs are still owed. *(Superseded later the same day: multi-hour run maintainer-tested working — see the 2026-12-18 maintainer-tested entry above.)*
 
 ### 2026-12-18 — Shared multi-monitor decoding
 
@@ -379,7 +383,7 @@ No additional optimization results have been measured at this checkpoint.
 
 **Working pre-release, not production-complete.**
 
-Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, suspended NVIDIA behavior and extended leak profiling remain unverified.
+Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, theme-switch during handoff, 8K playback and extended (multi-hour) leak profiling are maintainer-tested working on the live session (user-reported 2026-12-18, no raw dump archived — see BENCHMARKS.md § Maintainer-tested live conditions). Suspended NVIDIA behavior remains unverified.
 
 HDR output, NVDEC and arbitrary shader execution are not currently implemented. Timed idle unloading is implemented (OPT-001) and identical wallpapers are shared-decoded across monitors; the PSS floor is documented in BENCHMARKS.md.
 

@@ -76,7 +76,7 @@ cargo build --locked --release --all-features  # ⚠️ same output path — not
 cargo test --locked --all-features --test wayland -- --ignored   # private Sway suite
 ```
 
-The integration suite needs Sway/swaymsg/Mesa (`grim` optional — pixel checks skip without it). It uses **simulated** Hyprland IPC: it does not prove physical suspend, real fullscreen, HDR, battery transitions, or live handoff. Say so in your report when relevant. Docs-only changes: verify every link, path and command against the checkout instead.
+The integration suite needs Sway/swaymsg/Mesa (`grim` optional — pixel checks skip without it). It uses **simulated** Hyprland IPC: it does not prove physical suspend, real fullscreen, HDR, battery transitions, or live handoff (that automated-suite limit stands; maintainer live-testing of suspend/battery/lock screen/theme-switch is recorded separately in [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18) as user-reported). Say so in your report when relevant. Docs-only changes: verify every link, path and command against the checkout instead.
 
 ## 📊 Performance work
 

@@ -13,6 +13,10 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Verified
+
+- **Maintainer-tested live conditions (user-reported, 2026-12-18):** physical suspend/resume, battery/AC transitions, lock screen, theme-switch during handoff, 8K playback and multi-hour stability/leak runs confirmed working properly on a live Omarchy session. Reclassified from "not yet proven" in the README, BENCHMARKS, ARCHITECTURE and PROGRESS docs; no raw dump archived for these runs — agent-measured evidence remains in BENCHMARKS.md. Suspended-NVIDIA behavior remains unverified
+
 ## [0.1.2] — 2026-12-18
 
 ### Added
