@@ -48,6 +48,10 @@ pub struct Config {
     /// it through the system sound server (PulseAudio/PipeWire-pulse),
     /// PTS-synced to the video. Failures never affect video playback.
     pub audio: bool,
+    /// Remembered handoff consent: when true, startup automatically hands
+    /// off from Omarchy's stock background (if it is the owner and every
+    /// output has a source). Set by `omawall handoff`, cleared by `restore`.
+    pub auto_handoff: bool,
     /// Allow HDR passthrough on HDR-capable outputs; when false (or when the
     /// output/compositor cannot), HDR sources are tone-mapped to SDR.
     pub hdr_passthrough: bool,
@@ -70,6 +74,7 @@ impl Default for Config {
             hardware_acceleration: true,
             use_nvdec: false,
             audio: false,
+            auto_handoff: false,
             hdr_passthrough: true,
             pause_on_fullscreen: true,
             pause_on_battery: false,
@@ -212,6 +217,53 @@ pub fn nvidia_node() -> Option<PathBuf> {
     let first = candidates.next()?;
     candidates.next().is_none().then_some(first)
 }
+/// Replace (or insert) a top-level boolean key. Insertions go before the
+/// first table section so the key stays top-level.
+pub fn set_bool_in_text(text: &str, key: &str, value: bool) -> String {
+    let line = format!("{key} = {value}");
+    let mut out: Vec<String> = Vec::new();
+    let mut done = false;
+    let mut inserted = false;
+    for l in text.lines() {
+        let is_section = l.trim_start().starts_with('[');
+        if !done && is_section && !inserted {
+            out.push(line.clone());
+            inserted = true;
+            done = true;
+        }
+        if !done && !is_section && l.split('=').next().is_some_and(|k| k.trim() == key) {
+            out.push(line.clone());
+            done = true;
+            inserted = true;
+        } else {
+            out.push(l.to_string());
+        }
+    }
+    if !inserted {
+        out.push(line);
+    }
+    let mut joined = out.join("\n");
+    if !joined.is_empty() {
+        joined.push('\n');
+    }
+    joined
+}
+
+/// Persist auto_handoff consent to config.toml (atomic tmp+rename). Only
+/// called from the engine after an explicit handoff/restore succeeds.
+pub fn persist_auto_handoff(value: bool) -> Result<()> {
+    let loc = location()?;
+    if let Some(parent) = loc.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let text = fs::read_to_string(&loc).unwrap_or_default();
+    let updated = set_bool_in_text(&text, "auto_handoff", value);
+    let tmp = loc.with_extension("toml.tmp");
+    fs::write(&tmp, updated)?;
+    fs::rename(&tmp, &loc)?;
+    Ok(())
+}
+
 pub fn amd_node() -> Option<PathBuf> {
     let entries = fs::read_dir("/sys/class/drm").ok()?;
     let mut candidates = entries
@@ -239,6 +291,25 @@ mod tests {
         c.profile = Profile::Adaptive;
         assert_eq!(c.cap("DP-1", true), Some(15));
         assert_eq!(c.cap("DP-1", false), Some(30));
+    }
+    #[test]
+    fn set_bool_in_text_top_level_only() {
+        // Replaces existing top-level key, leaves monitor tables untouched.
+        let text =
+            "speed = 1.0\nauto_handoff = false\n\n[monitors.\"DP-1\"]\nwallpaper = \"/x.mp4\"\n";
+        let out = set_bool_in_text(text, "auto_handoff", true);
+        assert!(out.contains("auto_handoff = true"), "{out}");
+        assert!(!out.contains("auto_handoff = false"), "{out}");
+        assert!(out.contains("[monitors.\"DP-1\"]"), "{out}");
+        // Appends before the first table when absent.
+        let out = set_bool_in_text("speed = 1.0\n\n[monitors.\"DP-1\"]\n", "auto_handoff", true);
+        let top = out.split("[monitors").next().unwrap();
+        assert!(top.contains("auto_handoff = true"), "{out}");
+        // Empty config gets just the key.
+        assert_eq!(
+            set_bool_in_text("", "auto_handoff", false),
+            "auto_handoff = false\n"
+        );
     }
     #[test]
     fn nvdec_is_opt_in_only() {
