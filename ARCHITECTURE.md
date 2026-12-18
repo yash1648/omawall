@@ -104,7 +104,7 @@ Omawall's side of the contract:
 4. **Theme following** — `omawall theme` resolves the current Omarchy background symlink; the optional `theme-set` hook keeps it current across theme switches
 
 > [!WARNING]
-> `doctor` confirming the layer name is **not** a verified live handoff. That test requires explicit user consent on a real session — see [PROGRESS.md](PROGRESS.md#-p0--compatibility--correctness).
+> Live-verified 2026-12-18 (authorized): staged `blocked_by`, handoff rendering behind intact widgets, graceful `restore`, real-fullscreen pause/resume, and manual recovery after `SIGKILL` — evidence in [BENCHMARKS.md](BENCHMARKS.md#-p0--live-omarchy-validation-2026-12-18-authorized). External wallpaper changes after handoff are not arbitrated. Physical suspend, battery transitions, lock screen and theme-switch-during-handoff remain unverified — see [PROGRESS.md](PROGRESS.md#-p0--critical-compatibility-and-correctness).
 
 ## 🔒 Trust model
 

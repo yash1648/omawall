@@ -19,7 +19,7 @@
 ---
 
 > [!IMPORTANT]
-> **Status: tested pre-release, not a production certification.** Video, stills, animations, multi-monitor and DPMS paths are measured and working — but the live Omarchy desktop handoff has **not** been exercised on a real session yet. Read [Omarchy handoff](#-omarchy-handoff-read-this-first) before handing over your desktop.
+> **Status: tested pre-release, not a production certification.** Video, stills, animations, multi-monitor and DPMS paths are measured and working, and the live Omarchy handoff (including fullscreen suspension and crash recovery) was verified on a real session on 2026-12-18. Physical suspend and battery transitions remain unverified. Read [Omarchy handoff](#-omarchy-handoff-read-this-first) before handing over your desktop.
 
 ## ✨ What it does
 
@@ -166,7 +166,7 @@ cargo test --locked --test wayland -- --ignored   # private headless Sway integr
 - **No NVIDIA NVDEC** and no discrete-GPU probing. The integrated GPU driving the display is preferred.
 - **Per-output decoders** — identical wallpapers on two monitors are decoded twice (shared decoding is future work).
 - **Paused state eventually releases resources:** after `idle_release_secs` (default 30 s) of continuous pause the decoder and GPU textures are dropped and reopened on resume (~100 ms). Short pauses still resume instantly.
-- **Not yet proven live:** Omarchy handoff/restore, physical suspend, battery transitions, 8K throughput, multi-hour leak behavior.
+- **Not yet proven live:** physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K throughput, multi-hour leak behavior. (Handoff/restore, real fullscreen pause and SIGKILL recovery *are* live-verified.)
 - Decoders run **in-process** (standard native-library risk) — use trusted local media. See [SECURITY.md](SECURITY.md).
 
 ## 📚 Documentation map
