@@ -6,6 +6,11 @@ mod av {
 mod display;
 mod egl;
 mod policy;
+mod config;
+mod decoder;
+mod images;
+mod playback;
+mod render;
 
 fn main() {
     let arg = std::env::args().nth(1);
