@@ -746,3 +746,29 @@ fn autostart_enable_writes_unit_and_preserves_existing() {
     assert!(!s.cli(&["autostart"]).status.success());
     assert!(!s.cli(&["autostart", "bogus"]).status.success());
 }
+
+#[test]
+#[ignore = "requires private headless Sway"]
+fn gui_maps_toplevel_in_private_sway() {
+    let s = Session::new();
+    let mut gui = s.command(BIN).arg("gui").spawn().unwrap();
+    wait("omawall gui window", || {
+        assert!(
+            gui.try_wait().unwrap().is_none(),
+            "omawall gui exited early"
+        );
+        let out = s
+            .command("swaymsg")
+            .args(["-t", "get_tree"])
+            .output()
+            .unwrap();
+        let tree = String::from_utf8_lossy(&out.stdout);
+        tree.contains("\"app_id\": \"omawall\"") && tree.contains("\"name\": \"Omawall\"")
+    });
+    let _ = s
+        .command("swaymsg")
+        .args(["[app_id=\"omawall\"] kill"])
+        .output();
+    wait("omawall gui exit", || gui.try_wait().unwrap().is_some());
+    assert!(gui.wait().unwrap().success());
+}
