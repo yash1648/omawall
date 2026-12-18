@@ -85,7 +85,7 @@ Honest edges:
 
 - Coverage means Hyprland's internal fullscreen bit on the active (or special) workspace — not arbitrary opacity/occlusion detection. **Focus alone never pauses**
 - Missing event sources **fail open** (keep playing). Absence of frame callbacks adds backpressure but is not proof of invisibility
-- Pause retains decoder state and textures for instant, seamless resume. Source changes discard the pending frame/decoder, reuse the renderer, and trim freed heap pages. There is **no timed deep-unload** yet
+- Pause retains decoder state and textures for instant, seamless resume — until `idle_release_secs` (default 30, `0` disables) of *continuous* pause elapses. The loop's `ppoll` deadline wakes at that instant (event-driven, no polling): the engine binds the context, deletes all plane textures, drops the decoder and pending/displayed frames, and trims the heap. Resume reopens the source at the retained position (video: keyframe at-or-before + timeline rebase; animations: bounded fast-forward). Measured effect and its floor: [BENCHMARKS.md](BENCHMARKS.md#-opt-001--idle-release-measurement-2026-12-18). Source changes discard the pending frame/decoder, reuse the renderer, and trim freed heap pages
 - Each output has an independent clock and power state. Identical wallpapers on two monitors are decoded **twice** in this build — shared decoding must prove a hidden/slow output can't stall a visible one before it lands
 
 ## 🏠 Omarchy integration

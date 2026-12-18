@@ -10,9 +10,12 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **Timed idle release** (`idle_release_secs`, default 30 s, `0` disables): after continuous pause, the decoder, pending/displayed frames and GPU textures are released and the heap trimmed; resume reopens the source at the retained position via seek (video) or bounded fast-forward (animation). Measured on AMD: heap RSS halved while released, ~103 ms resume, zero quality loss — see [BENCHMARKS.md](BENCHMARKS.md#-opt-001--idle-release-measurement-2026-12-18) (OPT-001 done)
+
 ### Planned
 
-- **OPT-001:** reduce memory retained during paused playback / extended inactivity (see [PROGRESS.md](PROGRESS.md#-next-task--opt-001))
 - Live Omarchy handoff validation, physical suspend and battery-transition testing (P0 backlog)
 
 ## [0.1.0] — 2026-12-18

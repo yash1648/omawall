@@ -90,7 +90,7 @@ Last verified: 2026-12-18.
 | Clippy — all features | Passed |
 | Default unit tests | 19 passed |
 | All-feature unit tests | 21 passed |
-| Opt-in Wayland integration tests | 2 passed |
+| Opt-in Wayland integration tests | 3 passed |
 | Default release build | Passed |
 | All-feature release build | Passed |
 | Arch package creation | Passed |
@@ -157,9 +157,9 @@ Live desktop operations require explicit user approval.
 - [ ] Investigate decoder surface allocation.
 - [ ] Investigate repeated EGLImage imports and texture creation.
 - [ ] Eliminate unnecessary synchronization and allocations.
-- [ ] Implement extended inactivity memory reclamation.
-- [ ] Implement deep idle decoder unloading.
-- [ ] Measure resume latency after resource reclamation.
+- [x] Implement extended inactivity memory reclamation (OPT-001: timed idle release, default 30 s).
+- [x] Implement deep idle decoder unloading (decoder + frames + GPU textures dropped; reopened on resume).
+- [x] Measure resume latency after resource reclamation (~103 ms incl. CLI overhead; see BENCHMARKS.md).
 - [ ] Investigate software decoding overhead.
 - [ ] Benchmark every significant optimization.
 
@@ -202,7 +202,7 @@ These are aspirational targets, not mandatory limits.
 | Idle PSS | 8.6 MiB | 5–8 MiB |
 | Static PSS | 30.3 MiB | 10–20 MiB |
 | 1080p30 PSS | 41.5 MiB | 20–35 MiB |
-| Extended paused PSS | 44.2 MiB baseline | 10–20 MiB |
+| Extended paused PSS | 38.0 MiB released (OPT-001 measured; heap RSS halved 20.5 → 11.0 MiB) | 10–20 MiB |
 
 Prioritize actual private memory and PSS reductions over cosmetic RSS improvements.
 
@@ -212,7 +212,7 @@ If a target is technically unrealistic, document the measured bottleneck instead
 
 Task ID: OPT-001
 
-Status: Pending
+Status: Implemented 2026-12-18. Timed idle release (`idle_release_secs`, default 30 s, 0 disables): after continuous pause, decoder, pending/displayed frames and GPU textures are dropped and heap trimmed; resume reopens at the retained position (video seek to keyframe at-or-before + timeline rebase; animation bounded fast-forward). Measured (private Sway, AMD, 1080p30 VA-API): heap RSS 20,516 → 11,020 KiB released, PSS 47,424 → 38,003 KiB, released CPU exactly 0.00% with zero context switches, resume latency ~103 ms incl. CLI overhead, zero skips/discards, original quality preserved. Extended-paused PSS target (10–20 MiB) not yet met: remainder is shared Mesa/FFmpeg mappings, EGL window buffers and driver-retained allocations (VRAM fdinfo barely moved). Details in BENCHMARKS.md (OPT-001 section). Covered by the `idle_release_and_resume` integration test.
 
 Objective: Reduce unnecessary memory retention during paused playback and extended inactivity.
 
@@ -326,6 +326,13 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — OPT-001 implemented
+
+- Implemented timed idle release: decoder/frame/texture unload after continuous pause, seek-based resume at retained position.
+- Added `idle_release_secs` config (default 30 s, 0 disables), `released=` status field, and the `idle_release_and_resume` private-Sway integration test (3 opt-in tests now pass).
+- Measured before/after on AMD VA-API: heap RSS halved while released, PSS 47.4 → 38.0 MiB, resume ~103 ms, zero skips/discards. Extended-paused PSS target still unmet due to shared/driver retention (see BENCHMARKS.md).
+- Next priority returns to P1 profiling (remaining PSS/RSS floor) and P0 live-session validation when authorized.
+
 ## 13. Reference documents
 
 - README.md — Building, installation, usage and troubleshooting.
@@ -342,6 +349,6 @@ No additional optimization results have been measured at this checkpoint.
 
 Live Omarchy takeover, physical suspend/wake, battery transitions, suspended NVIDIA behavior and extended leak profiling remain unverified.
 
-HDR output, NVDEC, shared multi-monitor decoding, deep idle unloading and arbitrary shader execution are not currently implemented.
+HDR output, NVDEC, shared multi-monitor decoding and arbitrary shader execution are not currently implemented. Timed idle unloading is implemented (OPT-001); its PSS floor is documented in BENCHMARKS.md.
 
 The next development priority is measurable CPU and memory optimization while preserving original video quality and existing functionality.
