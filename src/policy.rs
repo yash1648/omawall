@@ -16,6 +16,11 @@ pub struct Policy {
 }
 
 impl Policy {
+    pub fn take_layers_changed(&mut self) -> bool {
+        self.hypr
+            .as_mut()
+            .is_some_and(|h| std::mem::take(&mut h.layers_dirty))
+    }
     pub fn background_owner(&self) -> io::Result<Option<String>> {
         let Some(h) = &self.hypr else {
             if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
@@ -104,6 +109,7 @@ struct Hypr {
     control: PathBuf,
     partial: Vec<u8>,
     covered: HashSet<String>,
+    layers_dirty: bool,
 }
 
 impl Hypr {
@@ -118,6 +124,7 @@ impl Hypr {
             control: root.join(".socket.sock"),
             partial: Vec::new(),
             covered: HashSet::new(),
+            layers_dirty: false,
         };
         h.refresh();
         Some(h)
@@ -153,7 +160,9 @@ impl Hypr {
                 Ok(n) => {
                     self.partial.extend_from_slice(&buf[..n]);
                     if let Some(end) = self.partial.iter().rposition(|&b| b == b'\n') {
-                        dirty |= self.partial[..end].split(|&b| b == b'\n').any(relevant);
+                        let lines = &self.partial[..end];
+                        dirty |= lines.split(|&b| b == b'\n').any(relevant);
+                        self.layers_dirty |= lines.split(|&b| b == b'\n').any(is_layer_event);
                         self.partial.drain(..=end);
                     }
                     if self.partial.len() > 65536 {
@@ -170,6 +179,13 @@ impl Hypr {
         }
         Ok(())
     }
+}
+
+fn is_layer_event(line: &[u8]) -> bool {
+    matches!(
+        line.split(|&b| b == b'>').next().unwrap_or_default(),
+        b"openlayer" | b"closelayer"
+    )
 }
 
 fn relevant(line: &[u8]) -> bool {
@@ -381,6 +397,7 @@ mod tests {
                 control: PathBuf::new(),
                 partial: Vec::new(),
                 covered: HashSet::from(["DP".into()]),
+                layers_dirty: false,
             }),
             power: None,
             sleep: None,
@@ -417,6 +434,9 @@ mod tests {
         }
         assert!(!relevant(b"focusedmon>>DP,1"));
         assert!(relevant(b"fullscreen>>0"));
+        assert!(is_layer_event(b"openlayer>>omarchy-background"));
+        assert!(is_layer_event(b"closelayer>>omarchy-background"));
+        assert!(!is_layer_event(b"openwindow>>1234"));
     }
 
     #[test]
