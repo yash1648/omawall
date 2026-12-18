@@ -46,6 +46,8 @@ pub struct Context {
     d: Handle,
     config: Handle,
     ctx: Handle,
+    /// True when a 10-bit-per-channel EGL config was selected (HDR capable).
+    pub ten_bit: bool,
 }
 impl Context {
     pub fn new(raw: Handle) -> Result<Rc<Self>> {
@@ -59,16 +61,28 @@ impl Context {
                 d,
                 config: null_mut(),
                 ctx: null_mut(),
+                ten_bit: false,
             };
             let mut count = 0;
-            let attrs = [
-                0x3033, 4, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3038,
+            // Prefer a 10-bit config (ARGB2101010 buffers) for HDR passthrough;
+            // fall back to 8-bit where the driver/compositor cannot do 10-bit.
+            let attrs10 = [
+                0x3033, 4, 0x3040, 0x40, 0x3024, 10, 0x3023, 10, 0x3022, 10, 0x3021, 2, 0x3038,
             ];
-            check(
-                eglChooseConfig(d, attrs.as_ptr(), &mut this.config, 1, &mut count) != 0
-                    && count == 1,
-                "ES3 config",
-            )?;
+            if eglChooseConfig(d, attrs10.as_ptr(), &mut this.config, 1, &mut count) != 0
+                && count == 1
+            {
+                this.ten_bit = true;
+            } else {
+                let attrs = [
+                    0x3033, 4, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3038,
+                ];
+                check(
+                    eglChooseConfig(d, attrs.as_ptr(), &mut this.config, 1, &mut count) != 0
+                        && count == 1,
+                    "ES3 config",
+                )?;
+            }
             this.ctx = eglCreateContext(d, this.config, null_mut(), [0x3098, 3, 0x3038].as_ptr());
             check(!this.ctx.is_null(), "ES3 context")?;
             Ok(Rc::new(this))

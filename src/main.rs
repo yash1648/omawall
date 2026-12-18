@@ -335,6 +335,7 @@ fn main() -> Result<()> {
             );
             let d = display::Display::connect()?;
             println!("layer-shell: available, outputs={}", d.outputs.len());
+            println!("{}", d.cm_summary());
             println!(
                 "active background: {:?}",
                 policy::Policy::new().background_owner()?

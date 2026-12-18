@@ -178,7 +178,7 @@ Live desktop operations require explicit user approval.
 
 ### P3 — Optional future functionality
 
-- [ ] HDR output.
+- [x] HDR output. (2026-12-18: PQ/HLG passthrough where `wp_color_manager_v1` + native PQ output ≥400 cd/m² + 10-bit EGL advertise, shader tone-map to SDR otherwise. Tone-map verified in private Sway; passthrough unverified — no HDR panel on this host. Per-source mastering metadata not parsed yet.)
 - [ ] Optional NVIDIA NVDEC support.
 - [ ] Additional color-management capabilities.
 - [ ] Additional procedural effects.
@@ -325,6 +325,12 @@ Explicit user approval required:
 - Selected OPT-001 as the next optimization task.
 
 No additional optimization results have been measured at this checkpoint.
+
+### 2026-12-18 — HDR pipeline: passthrough + SDR tone-mapping (item 1 of remaining-limitations fixes)
+
+- PQ/HLG sources no longer error. `wp_color_manager_v1` is negotiated at connect (supported tf/primaries/features/intents collected; parametric PQ/HLG BT.2020 descriptions created only for advertised values and attached only once `ready` — invalid requests are fatal protocol errors, so gating is strict). Per-output native description decides capability (PQ tf + peak ≥400 cd/m²). EGL prefers a 10-bit config with 8-bit fallback. Passthrough requires CM capability + 10-bit + `hdr_passthrough` config + ready description; otherwise the shader tone-maps (inverse PQ/HLG → linear BT.2020 → BT.709 → soft clip at 203 cd/m² → sRGB). `status` gains `hdr=`; `doctor` prints the CM summary; config gains `hdr_passthrough` (default true).
+- Verified: unit classification tests (23/25), private-Sway integration `hdr_sources_tonemapped_on_sdr_output` (PQ + HLG fixtures play tone-mapped, SDR switch-back reports `hdr=sdr`), live Hyprland doctor shows `pq=yes hlg=yes bt2020=yes descs-ready=2/2 outputs=eDP-1:sdr`. Passthrough displayed frames unverified (SDR-only host) — see BENCHMARKS.md.
+- Remaining fixes queued one by one per maintainer decisions: opt-in Adaptive profile → NVDEC (explicit opt-in) → opt-in audio. Decoder isolation stays documented tradeoff.
 
 ### 2026-12-18 — Maintainer-tested live conditions (user-reported)
 

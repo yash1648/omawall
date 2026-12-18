@@ -49,10 +49,12 @@ impl Drop for Screen {
     }
 }
 impl Screen {
-    fn new(window: Window, dimensions: (u32, u32)) -> Result<Self> {
+    fn new(window: Window, dimensions: (u32, u32), ten_bit: bool) -> Result<Self> {
+        let mut renderer = Renderer::new()?;
+        renderer.set_ten_bit(ten_bit);
         Ok(Self {
             group: None,
-            renderer: Renderer::new()?,
+            renderer,
             window,
             dimensions,
             count: 0,
@@ -300,7 +302,8 @@ impl Session {
             let Some(ctx) = &self.context else {
                 bail!("EGL unavailable")
             };
-            slot.insert(Screen::new(ctx.window(&o.surface, w, h)?, (w, h))?);
+            let ten_bit = ctx.ten_bit;
+            slot.insert(Screen::new(ctx.window(&o.surface, w, h)?, (w, h), ten_bit)?);
         }
         let node_owned: Option<PathBuf> = if c.hardware_acceleration {
             self.node.clone()
@@ -351,6 +354,15 @@ impl Session {
             *media = Playback::open(path, node_owned.as_deref())?;
             group.presented.clear();
         }
+        // Point the surface color description at the source's transfer (HDR
+        // passthrough) only when the output/compositor/buffers can carry it;
+        // otherwise the shader tone-maps. Retried while descriptions settle.
+        let want = media.transfer();
+        let passthrough = want.is_some()
+            && c.hdr_passthrough
+            && screen.renderer.ten_bit()
+            && self.display.surface_hdr(id, want);
+        screen.renderer.set_hdr_passthrough(passthrough);
         let due = media.deadline(c.speed)?;
         let advance = due.is_some_and(|t| t <= Instant::now());
         let resize = screen.dimensions != (w, h);
@@ -448,8 +460,9 @@ impl Session {
                     .count();
                 let _ = write!(
                     result,
-                    "{} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} {}",
+                    "{} hdr={} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} {}",
                     m.backend,
+                    t.renderer.transfer,
                     m.size.0,
                     m.size.1,
                     t.count,

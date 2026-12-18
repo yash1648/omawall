@@ -390,3 +390,79 @@ fn setup_command_sets_wallpaper_and_default() {
     });
     s.ok(&["stop"]);
 }
+
+#[test]
+#[ignore = "requires private headless Sway and ffmpeg with libx265; grim enables pixel assertions"]
+fn hdr_sources_tonemapped_on_sdr_output() {
+    let s = Session::new();
+    // HDR fixtures: x265-params carry the colour description into the stream
+    // (plain -color_* encoder options are dropped by this ffmpeg build).
+    for (name, trc) in [("pq.mp4", "smpte2084"), ("hlg.mp4", "arib-std-b67")] {
+        let out = s
+            .command("ffmpeg")
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x180:rate=30:duration=3",
+                "-pix_fmt",
+                "yuv420p10le",
+                "-c:v",
+                "libx265",
+                "-preset",
+                "ultrafast",
+                "-crf",
+                "20",
+                "-x265-params",
+                &format!("colorprim=bt2020:transfer={trc}:colormatrix=bt2020nc"),
+                name,
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "fixture {name}: {out:?}");
+    }
+    s.ok(&["start"]);
+    let frames = || {
+        s.ok(&["status"])
+            .split("frames=")
+            .nth(1)
+            .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+            .unwrap_or_default()
+    };
+    for (name, expect) in [
+        ("pq.mp4", "hdr=pq-tonemapped"),
+        ("hlg.mp4", "hdr=hlg-tonemapped"),
+    ] {
+        s.ok(&["set", name]);
+        wait("hdr tonemapped", || {
+            s.ok(&["status"]).lines().any(|line| {
+                line.starts_with(FIRST) && line.contains(expect) && !line.contains("error=")
+            })
+        });
+        let before = frames();
+        wait("frames advance", || frames() > before);
+        if std::path::Path::new("/usr/bin/grim").is_file() {
+            wait("tonemapped pixels present", || {
+                let out = s.command("grim").args(["-o", FIRST, "-"]).output().unwrap();
+                assert!(out.status.success(), "{out:?}");
+                let frame = image::load_from_memory(&out.stdout).unwrap().into_rgb8();
+                frame.pixels().any(|p| p.0.iter().sum::<u8>() > 30)
+            });
+        }
+    }
+    // SDR sources still report the plain SDR path.
+    RgbImage::from_pixel(32, 32, Rgb([255, 0, 0]))
+        .save(s.root.join("red.png"))
+        .unwrap();
+    s.ok(&["set", "red.png"]);
+    wait("sdr path", || {
+        s.ok(&["status"]).lines().any(|line| {
+            line.starts_with(FIRST) && line.contains("hdr=sdr") && !line.contains("error=")
+        })
+    });
+    s.ok(&["stop"]);
+}

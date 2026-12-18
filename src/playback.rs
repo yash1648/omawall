@@ -1,8 +1,9 @@
 use crate::{
     config::Config,
     decoder::{Decoder, Frame},
+    display::HdrKind,
     images::{Images, Picture},
-    render::Renderer,
+    render::{Renderer, hdr_kind},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -157,6 +158,18 @@ impl Playback {
         self.pending = None;
         self.current = None;
         self.released = true;
+    }
+    /// HDR transfer of the current (or next pending) video frame, if any.
+    /// Images and procedural sources always report SDR.
+    pub fn transfer(&self) -> Option<HdrKind> {
+        let frame = match &self.current {
+            Some(Retained::Video(f)) => Some(f.raw()),
+            _ => match &self.pending {
+                Some(Sample::Video(f)) => Some(f.raw()),
+                _ => None,
+            },
+        };
+        frame.and_then(|f| hdr_kind(f.color_trc))
     }
     /// Generation of the retained frame; increments on every advance.
     pub fn generation(&self) -> u64 {

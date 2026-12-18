@@ -1,5 +1,5 @@
 //! The owning GLES context must be current for all calls, including drop.
-use crate::{av::*, egl::proc_address};
+use crate::{av::*, display::HdrKind, egl::proc_address};
 use anyhow::{Result, anyhow, bail, ensure};
 use glow::{self as gl, HasContext};
 use libc::c_void;
@@ -15,8 +15,31 @@ pub struct Renderer {
     storage: [(i32, i32, u32); 3],
     source: (f32, f32),
     sub_image: SubImage,
-    uniforms: [Option<gl::UniformLocation>; 4],
+    uniforms: [Option<gl::UniformLocation>; 6],
+    /// Effective HDR handling, set by the engine when the output/compositor
+    /// can carry an HDR image description on 10-bit buffers.
+    hdr_passthrough: bool,
+    ten_bit: bool,
+    /// What the last upload did, for `status`: sdr | pq-tonemapped |
+    /// hlg-tonemapped | pq-passthrough | hlg-passthrough.
+    pub transfer: &'static str,
 }
+
+/// Classify a frame transfer characteristic. PQ/HLG sources are HDR;
+/// everything else (including unspecified) takes the SDR path as before.
+#[allow(non_upper_case_globals)]
+pub fn hdr_kind(trc: AVColorTransferCharacteristic) -> Option<HdrKind> {
+    match trc {
+        AVColorTransferCharacteristic_AVCOL_TRC_SMPTE2084 => Some(HdrKind::Pq),
+        AVColorTransferCharacteristic_AVCOL_TRC_ARIB_STD_B67 => Some(HdrKind::Hlg),
+        _ => None,
+    }
+}
+
+/// Linear-light scale mapping HDR signal to SDR reference white
+/// (203 cd/m²). PQ linear is normalized to 10000 cd/m², HLG to ~1000.
+const PQ_SCALE: f32 = 10000. / 203.;
+const HLG_SCALE: f32 = 1000. / 203.;
 
 fn scale((w, h): (f32, f32), width: u32, height: u32, mode: &str) -> Result<(f32, f32)> {
     ensure!(
@@ -94,7 +117,10 @@ impl Renderer {
                 storage: Default::default(),
                 source: (0., 0.),
                 sub_image: std::mem::transmute::<*const c_void, SubImage>(sub),
-                uniforms: [None; 4],
+                uniforms: [None; 6],
+                hdr_passthrough: false,
+                ten_bit: false,
+                transfer: "sdr",
             };
             let g = &this.gl;
             for (kind, src) in [
@@ -119,13 +145,30 @@ impl Renderer {
                 g.get_program_info_log(program)
             );
             g.use_program(Some(program));
-            this.uniforms = ["layoutId", "conversion", "offset", "scale"]
-                .map(|name| g.get_uniform_location(program, name));
+            this.uniforms = [
+                "layoutId",
+                "conversion",
+                "offset",
+                "scale",
+                "tonemapId",
+                "tonemapScale",
+            ]
+            .map(|name| g.get_uniform_location(program, name));
             g.pixel_store_i32(gl::UNPACK_ALIGNMENT, 1);
             this.ensure_textures()?;
             this.check()?;
             Ok(this)
         }
+    }
+
+    pub fn set_hdr_passthrough(&mut self, on: bool) {
+        self.hdr_passthrough = on;
+    }
+    pub fn set_ten_bit(&mut self, on: bool) {
+        self.ten_bit = on;
+    }
+    pub fn ten_bit(&self) -> bool {
+        self.ten_bit
     }
 
     /// Create the three plane textures if release() dropped them.
@@ -254,7 +297,9 @@ impl Renderer {
         unsafe {
             self.plane(0, (w, h), 4, rgba.as_ptr(), 4 * w)?;
             self.gl.uniform_1_i32(self.uniforms[0].as_ref(), 0);
+            self.gl.uniform_1_i32(self.uniforms[4].as_ref(), 0);
         }
+        self.transfer = "sdr";
         self.source = (w as f32, h as f32);
         self.check()
     }
@@ -269,14 +314,24 @@ impl Renderer {
             w > 0 && h > 0 && w < i32::MAX / 4 && h < i32::MAX,
             "invalid video dimensions"
         );
-        ensure!(
-            !matches!(
-                f.color_trc,
-                AVColorTransferCharacteristic_AVCOL_TRC_SMPTE2084
-                    | AVColorTransferCharacteristic_AVCOL_TRC_ARIB_STD_B67
-            ),
-            "HDR transfer requires tone mapping"
-        );
+        // HDR sources pass through untouched when the engine negotiated an
+        // HDR surface description on 10-bit buffers; otherwise tone-map to
+        // SDR in the shader. SDR sources are unchanged.
+        let hdr = hdr_kind(f.color_trc);
+        let (tonemap_id, tonemap_scale) = match hdr {
+            Some(HdrKind::Pq) if self.hdr_passthrough => (0, 1.),
+            Some(HdrKind::Pq) => (1, PQ_SCALE),
+            Some(HdrKind::Hlg) if self.hdr_passthrough => (0, 1.),
+            Some(HdrKind::Hlg) => (2, HLG_SCALE),
+            None => (0, 1.),
+        };
+        self.transfer = match (hdr, tonemap_id) {
+            (Some(HdrKind::Pq), 0) => "pq-passthrough",
+            (Some(HdrKind::Pq), _) => "pq-tonemapped",
+            (Some(HdrKind::Hlg), 0) => "hlg-passthrough",
+            (Some(HdrKind::Hlg), _) => "hlg-tonemapped",
+            (None, _) => "sdr",
+        };
         let fmt = f.format;
         let jpeg = matches!(
             fmt,
@@ -334,6 +389,8 @@ impl Renderer {
             g.uniform_1_i32(self.uniforms[0].as_ref(), layout);
             g.uniform_matrix_3_f32_slice(self.uniforms[1].as_ref(), false, &matrix);
             g.uniform_3_f32_slice(self.uniforms[2].as_ref(), &offset);
+            g.uniform_1_i32(self.uniforms[4].as_ref(), tonemap_id);
+            g.uniform_1_f32(self.uniforms[5].as_ref(), tonemap_scale);
         }
         let sar = f.sample_aspect_ratio;
         let aspect = if sar.num > 0 && sar.den > 0 {
@@ -519,6 +576,26 @@ mod tests {
             assert_eq!(scale((2., 1.), 4, 4, mode)?, expected);
         }
         Ok(())
+    }
+
+    #[test]
+    fn hdr_transfer_classification() {
+        assert_eq!(
+            hdr_kind(AVColorTransferCharacteristic_AVCOL_TRC_SMPTE2084),
+            Some(HdrKind::Pq)
+        );
+        assert_eq!(
+            hdr_kind(AVColorTransferCharacteristic_AVCOL_TRC_ARIB_STD_B67),
+            Some(HdrKind::Hlg)
+        );
+        assert_eq!(
+            hdr_kind(AVColorTransferCharacteristic_AVCOL_TRC_BT709),
+            None
+        );
+        assert_eq!(
+            hdr_kind(AVColorTransferCharacteristic_AVCOL_TRC_UNSPECIFIED),
+            None
+        );
     }
 
     #[test]
