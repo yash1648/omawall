@@ -146,14 +146,22 @@ And **never stack engines**: an active OWE video layer (`owe-background`) also b
 
 Choose **exactly one** method.
 
-### systemd user service
+### systemd user service *(recommended)*
+
+```sh
+omawall autostart enable    # installs ~/.config/systemd/user/omawall.service if needed, then enables it
+omawall autostart status    # installed / enabled / active
+omawall autostart disable   # stops and disables (unit file kept)
+```
+
+The binary embeds the same unit that `packaging/omawall.service` ships, so this works for **every** install method (release binary, checkout link, cargo, package — the package pre-installs the unit to `/usr/lib/systemd/user/`, in which case only the enable step runs). If an engine is already running, enable skips `--now` so no second instance collides with the single-instance lock; the service takes over at next login. `omawall doctor` prints the autostart state too. The unit runs `omawall run` in the foreground with restart-on-failure, gated on `WAYLAND_DISPLAY`; `omawall` must be on the user manager's `PATH` (true for `~/.local/bin` in normal sessions).
+
+Manual equivalent:
 
 ```sh
 systemctl --user daemon-reload
 systemctl --user enable --now omawall.service
 ```
-
-Needs `WAYLAND_DISPLAY` in the user-manager environment and `omawall` on its `PATH`. The unit runs `omawall run` in the foreground with restart-on-failure.
 
 ### Hyprland — `exec-once` (`.conf`)
 

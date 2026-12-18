@@ -35,7 +35,7 @@ sudo pacman -Rns omawall                    # remove
 
 - Both scripts accept an absolute `PREFIX` (default `~/.local`) and a staging root `DESTDIR`; removal needs the **same** values
 - The link method leaves the checkout in place — the binary is rebuilt in situ, so keep the tree where it is
-- The systemd unit needs `WAYLAND_DISPLAY` and a `PATH` containing `omawall` in the user-manager environment; with the link method the unit in this directory is a template to copy, not an installed file
+- The systemd unit needs `WAYLAND_DISPLAY` and a `PATH` containing `omawall` in the user-manager environment; the link installer copies the unit template to `$XDG_CONFIG_HOME/systemd/user/omawall.service` (disabled, preserved if modified) and `omawall autostart enable` installs/enables it on demand for any install method
 - For the theme hook, place `theme-set` at `~/.config/omarchy/hooks/theme-set.d/omawall` **only if that name is unused**
 
 ## Before uninstalling

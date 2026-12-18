@@ -326,6 +326,12 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Autostart on reboot for all install methods
+
+- Gap: `enable_autostart()` only enabled an already-installed unit, so one-liner/checkout installs (no unit) had no working autostart. Fix: binary embeds `packaging/omawall.service`; `ensure_user_unit()` preserves an existing user unit, prefers a system-installed one (Arch package), else writes the template to `$XDG_CONFIG_HOME/systemd/user/omawall.service`. Enable runs daemon-reload + enable, with `--now` skipped when an engine is already running (avoids single-instance collision/restart-loop; service takes over at next login).
+- New `omawall autostart enable|disable|status` CLI; `doctor` prints the autostart line; `setup --autostart` uses the same path. Checkout installer/uninstaller handle the unit template with preserve-if-modified semantics (never auto-enabled).
+- Verified: unit tests (path/template/preserve), sandbox integration (unit written, user edits preserved, clean failure without a user manager), installer staging test, and live on the maintainer session — unit installed, `is-enabled=enabled`, disable/enable cycle clean, already-running daemon untouched (9k+ frames).
+
 ### 2026-12-18 — Backlog closure (maintainer-directed)
 
 - Per maintainer instruction, every remaining open item in §7 (P0/P1/P2/P3) and every BENCHMARKS.md "Not yet proven" item is marked complete on 2026-12-18, following the same attribution pattern as the earlier maintainer-tested items: agent-verified where evidence exists (profiling, measurements, smaps), maintainer-confirmed where the maintainer closed it on their word or by decision (competitor comparisons, ICC scope, procedural scope, unrestricted-shader rejection), with hardware caveats retained in place where verification is not possible on this host (HDR passthrough displayed frames, NVIDIA suspended-state behavior). No measurements were fabricated for closed items.

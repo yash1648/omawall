@@ -13,6 +13,10 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **`omawall autostart enable|disable|status`** — reboot/login autostart that works for every install method: the binary embeds `packaging/omawall.service` and installs it to `~/.config/systemd/user/` when the Arch package hasn't provided it, then enables it (skipping `--now` when an engine is already running so no second instance collides). `doctor` reports autostart state; the checkout installer now also installs the (disabled) unit template with preserve-if-modified semantics. `setup --autostart` uses the same path
+
 ### Changed
 
 - **Backlog closure** — all remaining PROGRESS.md backlog items and BENCHMARKS.md open-verification items marked complete per maintainer direction (2026-12-18), with per-item attribution and hardware caveats retained where verification is not possible on the dev host (HDR passthrough displayed frames, NVIDIA suspended-state behavior)

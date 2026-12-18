@@ -79,6 +79,7 @@ omawall benchmark 10        # live CPU / memory / GPU sample of the running daem
 Omarchy's shell (`omarchy-background`) owns the desktop by default. Omawall **refuses to paint over another owner**: when `status` shows `blocked_by=omarchy-background`, your selection is staged, not rendered.
 
 ```sh
+omawall autostart enable                                 # start on login/reboot (systemd user unit)
 omawall set ~/Pictures/Wallpapers/video.mp4   # stage on every monitor first
 omawall handoff                               # suspends the stock still — ALL monitors
 omawall status                                # confirm frames are submitting
