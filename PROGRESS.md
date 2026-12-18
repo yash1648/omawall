@@ -326,6 +326,10 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Handoff restart-race hardening
+
+- Live follow-up to the wallpaper-not-visible report: after restart cycles the stock still could reappear over a daemon reporting `handoff=true` (old daemon teardown `setSuspended false` landing after the new daemon's startup suspend). `omawall restart` now waits for `/proc/<oldpid>` to disappear before starting the successor; startup and manual handoff schedule a 2 s delayed re-assert guarded by an `Arc<AtomicBool>` live flag (cleared on restore/exit/disconnect). Verified live: red-frame proof of visibility, user's source restored, restart cycle clean.
+
 ### 2026-12-18 — Remembered handoff (auto_handoff) after live wallpaper-not-visible report
 
 - Live diagnosis: after a binary update + daemon restart, the engine staged behind `omarchy-background` (`blocked_by`) so the stock still covered the submitted frames. Restore → start → handoff cycle restored visibility (proven with a solid-red test frame, then the user's source restored).

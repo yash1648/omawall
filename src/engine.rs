@@ -148,6 +148,8 @@ struct Settings {
     paused: bool,
     quit: bool,
     handoff: bool,
+    /// Mirrors `handoff` for the delayed re-assert thread (see run()).
+    handoff_live: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 fn shell(stop: bool) -> Result<()> {
     let status = Command::new("/usr/share/omarchy/bin/omarchy-shell")
@@ -162,12 +164,30 @@ fn shell(stop: bool) -> Result<()> {
 }
 impl Drop for Settings {
     fn drop(&mut self) {
+        // Cancel any pending re-assert first, then unsuspend as before.
+        self.handoff_live
+            .store(false, std::sync::atomic::Ordering::SeqCst);
         if self.handoff
             && let Err(e) = shell(false)
         {
             eprintln!("restore: {e}")
         }
     }
+}
+
+/// A predecessor daemon's teardown can unsuspend the stock background
+/// *after* this daemon's startup handoff (restart race), leaving the new
+/// daemon believing handoff=true while stock paints over it. Re-assert
+/// suspension once after a grace period, unless handoff was since revoked.
+fn schedule_suspend_reassert(live: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        if live.load(std::sync::atomic::Ordering::SeqCst)
+            && let Err(e) = shell(true)
+        {
+            eprintln!("handoff re-assert: {e}");
+        }
+    });
 }
 impl Session {
     fn connect() -> Result<Self> {
@@ -637,6 +657,9 @@ impl Session {
                 self.errors.clear();
                 shell(true)?;
                 s.handoff = true;
+                s.handoff_live
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                schedule_suspend_reassert(std::sync::Arc::clone(&s.handoff_live));
                 // Remember consent so autostart/reboots hand off on their own.
                 match config::persist_auto_handoff(true) {
                     Ok(()) => s.config.auto_handoff = true,
@@ -645,6 +668,8 @@ impl Session {
             }
             ["restore"] => {
                 if s.handoff {
+                    s.handoff_live
+                        .store(false, std::sync::atomic::Ordering::SeqCst);
                     shell(false)?;
                     s.handoff = false;
                     match config::persist_auto_handoff(false) {
@@ -746,6 +771,7 @@ pub fn run() -> Result<()> {
         paused: false,
         quit: false,
         handoff: false,
+        handoff_live: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
     let mut session = Session::connect()?;
     // Remembered consent from a previous explicit `omawall handoff`: take
@@ -763,7 +789,13 @@ pub fn run() -> Result<()> {
         all_sourced,
     ) {
         match shell(true) {
-            Ok(()) => settings.handoff = true,
+            Ok(()) => {
+                settings.handoff = true;
+                settings
+                    .handoff_live
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                schedule_suspend_reassert(std::sync::Arc::clone(&settings.handoff_live));
+            }
             Err(e) => eprintln!("auto-handoff: {e}"),
         }
     }
@@ -775,6 +807,9 @@ pub fn run() -> Result<()> {
                 eprintln!("Wayland disconnected: {e:#}");
                 drop(session);
                 if settings.handoff {
+                    settings
+                        .handoff_live
+                        .store(false, std::sync::atomic::Ordering::SeqCst);
                     shell(false)?;
                     settings.handoff = false;
                 }

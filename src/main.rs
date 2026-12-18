@@ -244,6 +244,20 @@ fn autostart_status() -> String {
     )
 }
 
+/// Poll until /proc/<pid> disappears (bounded). Returns true if gone.
+fn wait_pid_gone(pid: u32, timeout: Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn autostart_cmd(args: &[String]) -> Result<String> {
     match args
         .iter()
@@ -490,12 +504,20 @@ fn main() -> Result<()> {
         Some("autostart") => println!("{}", autostart_cmd(&args[1..])?),
         Some("setup") => setup(&args[1..])?,
         Some("restart") => {
+            // Wait for the old process to FULLY exit, not just its socket:
+            // its teardown unsuspends the stock background, which must not
+            // land after the new daemon's startup handoff (restart race —
+            // new daemon believes handoff=true while stock paints over it).
+            let old_pid = ipc::call(&["pid".into()]).unwrap_or_default();
             ipc::call(&["stop".into()])?;
             for _ in 0..100 {
                 if ipc::call(&["pid".into()]).is_err() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(20));
+            }
+            if let Ok(pid) = old_pid.trim().parse::<u32>() {
+                wait_pid_gone(pid, Duration::from_secs(10));
             }
             start()?
         }
@@ -546,6 +568,15 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wait_pid_gone_semantics() {
+        assert!(wait_pid_gone(999_999_999, Duration::from_millis(10)));
+        assert!(!wait_pid_gone(
+            std::process::id(),
+            Duration::from_millis(10)
+        ));
+    }
 
     #[test]
     fn autostart_unit_helpers() -> Result<()> {
