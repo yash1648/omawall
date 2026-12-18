@@ -106,9 +106,46 @@ Timed idle release (`idle_release_secs`, set to 2 for this test): after 2 s of c
 - ⚠️ **Target (10–20 MiB extended-paused PSS) still not met.** What remains is dominated by shared Mesa/FFmpeg mappings counted in PSS, the still-attached EGL window buffers, and driver-retained allocations — note VRAM fdinfo barely moved despite texture deletion. Private allocations *did* halve; the floor is platform retention, not decoder state.
 - Covered by the `idle_release_and_resume` integration test (private Sway) plus this manual VA-API run. GIF fast-forward and video seek paths both exercised.
 
+## 🧩 P1 — Released-state memory attribution (2026-12-18)
+
+`/proc/<pid>/smaps` breakdown (private Sway, AMD, same 1080p30 stream; totals cross-checked against `smaps_rollup`). Raw dump: [`docs/measurements/profile-idle-floor.txt`](docs/measurements/profile-idle-floor.txt).
+
+| Category (PSS KiB) | Idle | Playing | Paused+released |
+|---|---:|---:|---:|
+| heap `[heap]` | 264 | 18,984 | 10,996 |
+| Mesa/EGL/GL libs (gallium, LLVM, EGL) | 158 | 9,722 | 9,722 |
+| FFmpeg libs | 976 | 4,549 | 4,549 |
+| anon driver/tool pools | 920 | 4,852 | 4,852 |
+| other libs/files (binary, libc, transitive deps) | 7,243 | 8,005 | 8,009 |
+| systemd/wayland/other | 130 | 130 | 130 |
+| **Total PSS** | **9,691** | **46,242** | **38,258** |
+
+Readings:
+
+- The **entire** playing→released delta (−7,984 KiB) is `[heap]`. Idle release works exactly where it should; everything else is untouched by design.
+- The 38 MiB floor = retained heap 11.0 MiB (fragmented arenas survive `malloc_trim`, which only releases the main arena top) + Mesa text/relocations 9.7 + shared libraries ~12.6 + driver anon pools 4.9. Idle-no-media floor is already 9.7 MiB PSS.
+- DRM fdinfo VRAM stayed **33,712 KiB** in playing *and* released states (EGL window buffers + driver pools persist while the surface/context live). Reclaiming that needs EGL window/context teardown — worth at most ~8 MiB PSS more, at real complexity/risk. **Deferred deliberately**; revisit only if a deep-unload mode is ever designed with its own tests.
+- NVIDIA runtime status remained `active` before/during/after (it was never suspended on this host) — no evidence Omawall touched it, but no suspended→active experiment exists.
+
+## 🏠 P0 — Live Omarchy validation (2026-12-18, authorized)
+
+Real session `eDP-1`, staged/guarded script with restore in `finally` (it fired twice during bring-up issues; desktop always recovered):
+
+| Stage | Result |
+|---|---|
+| `doctor` → stock owner detected | ✅ `omarchy-background` |
+| `set` before handoff | ✅ staged, `blocked_by=omarchy-background`, nothing painted |
+| `omawall handoff` | ✅ frames submitting; screenshot shows Omawall's testsrc wallpaper behind intact widgets/bar/notifications |
+| Same-image handoff (theme still) | ✅ visually seamless vs stock |
+| Real fullscreen window (Hyprland internal fs bit) | ✅ playback froze (frame count pinned), resumed on exit — `vaapi-dmabuf`, 0 skips/discards |
+| `omawall restore` | ✅ stock renderer resumed, daemon exited |
+| `SIGKILL` while handed off | ✅ desktop black (stock suspended, widgets alive), manual `omarchy-shell background setSuspended false` recovered stock still |
+
+Still **unverified**: physical suspend/resume, battery transitions, lock screen, theme-switch during handoff, NVIDIA-suspended behavior.
+
 ## ⚠️ Not yet proven
 
-- Live Omarchy handoff/restore, real fullscreen coverage, physical suspend/resume, battery transitions
+- Physical suspend/resume, battery transitions, lock screen, theme-switch during handoff (handoff, fullscreen, graceful restore and SIGKILL recovery are now live-verified — see P0 above)
 - Suspended-NVIDIA behavior · 8K playback · multi-hour leak profiling
 - Nested Hyprland under this Sway (protocol version mismatch: Hyprland wanted `xdg_wm_base` v6, Sway offered v5)
 - Comparisons vs `mpvpaper` / `swww` / `hyprpaper` — none are installed; **no ranking is claimed**

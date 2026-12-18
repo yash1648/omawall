@@ -14,9 +14,13 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 - **Timed idle release** (`idle_release_secs`, default 30 s, `0` disables): after continuous pause, the decoder, pending/displayed frames and GPU textures are released and the heap trimmed; resume reopens the source at the retained position via seek (video) or bounded fast-forward (animation). Measured on AMD: heap RSS halved while released, ~103 ms resume, zero quality loss — see [BENCHMARKS.md](BENCHMARKS.md#-opt-001--idle-release-measurement-2026-12-18) (OPT-001 done)
 
+### Verified
+
+- **Live Omarchy validation (2026-12-18):** handoff rendering behind intact widgets, graceful restore, real fullscreen pause/resume, and crash recovery via manual unsuspend — see [BENCHMARKS.md](BENCHMARKS.md#-p0--live-omarchy-validation-2026-12-18-authorized). Released-state memory attributed by `/proc` smaps (P1); EGL teardown deferred as not worth ~8 MiB
+
 ### Planned
 
-- Live Omarchy handoff validation, physical suspend and battery-transition testing (P0 backlog)
+- Physical suspend and battery-transition testing, lock screen, theme-switch during handoff (remaining P0 backlog)
 
 ## [0.1.0] — 2026-12-18
 

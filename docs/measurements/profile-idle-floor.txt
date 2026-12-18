@@ -1,0 +1,97 @@
+
+===== IDLE (no media) (pid 13237) =====
+HEADLESS-1 1920x1080 power=true idle
+category                    PssKiB  PrivDirty  PrivClean  SharDirty    RssKiB
+other libs/files              7243       3572       1868          0     26420
+FFmpeg libs                    976        900          0          0      1440
+anon (driver/tool)             920        920          0          0       920
+heap                           264        264          0          0       264
+Mesa/EGL/GL libs               158        140          0          0       436
+systemd (sd-bus)               109         44          0          0      1048
+wayland libs                    21         20          0          0        84
+other                            0          0          0          0         8
+stack/vdso                       0          0          0          0         8
+TOTAL                         9691       5860       1868          0     30628
+
+Top mappings by PSS:
+      1340 KiB  privD=      0  /home/grim/Work/omawall/target/release/omawall
+       560 KiB  privD=    560  /usr/lib/libavcodec.so.63.24.100
+       512 KiB  privD=    512  [anon]
+       460 KiB  privD=    460  /usr/lib/libcrypto.so.4
+       448 KiB  privD=    448  /usr/lib/librsvg-2.so.2.63.4
+       392 KiB  privD=      0  /home/grim/Work/omawall/target/release/omawall
+       264 KiB  privD=    264  [heap]
+       236 KiB  privD=    236  /usr/lib/libavformat.so.63.16.100
+       140 KiB  privD=    140  /usr/lib/librav1e.so.0.8.1
+       128 KiB  privD=      0  /usr/lib/libssh.so.4.12.0
+       112 KiB  privD=    112  /usr/lib/libvorbisenc.so.2.0.12
+       112 KiB  privD=    112  /usr/lib/libGLdispatch.so.0.0.0
+       100 KiB  privD=    100  /usr/lib/libglycin-2.so.0
+        96 KiB  privD=     96  /home/grim/Work/omawall/target/release/omawall
+
+fdinfo DRM: 
+
+===== PLAYING 1080p30 VA-API (pid 13237) =====
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=90 late_8ms=0 skipped=0 submit_us=597 paused=false released=false presented_total=90 discarded_total=0 last_interval_us=33718
+category                    PssKiB  PrivDirty  PrivClean  SharDirty    RssKiB
+heap                         18984      18984          0          0     18984
+Mesa/EGL/GL libs              9722       3208        128          0     49748
+other libs/files              8005       3696       1868         24     28752
+anon (driver/tool)            4852       4852          0          0      4852
+FFmpeg libs                   4549        900        600          0      8136
+systemd (sd-bus)               109         44          0          0      1048
+wayland libs                    21         20          0          0        84
+other                            0          0          0          0         8
+stack/vdso                       0          0          0          0         8
+TOTAL                        46242      31704       2596         24    111620
+
+Top mappings by PSS:
+     18984 KiB  privD=  18984  [heap]
+      3131 KiB  privD=      0  /usr/lib/libLLVM.so.23.1
+      1542 KiB  privD=      0  /usr/lib/libgallium-26.3.1-arch1.3.so
+      1472 KiB  privD=   1472  [anon]
+      1452 KiB  privD=   1452  /usr/lib/libgallium-26.3.1-arch1.3.so
+      1435 KiB  privD=      0  /usr/lib/libavcodec.so.63.24.100
+      1356 KiB  privD=   1356  /usr/lib/libLLVM.so.23.1
+      1340 KiB  privD=      0  /home/grim/Work/omawall/target/release/omawall
+      1155 KiB  privD=      0  /usr/lib/libavformat.so.63.16.100
+       856 KiB  privD=    856  [anon]
+       744 KiB  privD=    744  [anon]
+       694 KiB  privD=      0  /usr/lib/libLLVM.so.23.1
+       644 KiB  privD=    644  [anon]
+       625 KiB  privD=      0  /usr/lib/libgallium-26.3.1-arch1.3.so
+
+fdinfo DRM: drm-client-id:	141 | drm-client-id:	142 | drm-engine-compute:	577388 ns | drm-engine-dec:	318900068 ns | drm-engine-gfx:	58724412 ns | drm-memory-cpu: 	0 KiB | drm-memory-gtt: 	2048 KiB | drm-memory-gtt: 	58836 KiB | drm-memory-vram:	12 KiB | drm-memory-vram:	33712 KiB | 
+
+===== PAUSED + RELEASED (pid 13237) =====
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=95 late_8ms=0 skipped=0 submit_us=592 paused=true released=true presented_total=95 discarded_total=0 last_interval_us=33273
+category                    PssKiB  PrivDirty  PrivClean  SharDirty    RssKiB
+heap                         10996      10996          0          0     10996
+Mesa/EGL/GL libs              9722       3208        128          0     49748
+other libs/files              8009       3696       1868         24     28944
+anon (driver/tool)            4852       4852          0          0      4852
+FFmpeg libs                   4549        900        600          0      8136
+systemd (sd-bus)               109         44          0          0      1048
+wayland libs                    21         20          0          0        84
+other                            0          0          0          0         8
+stack/vdso                       0          0          0          0         8
+TOTAL                        38258      23716       2596         24    103824
+
+Top mappings by PSS:
+     10996 KiB  privD=  10996  [heap]
+      3131 KiB  privD=      0  /usr/lib/libLLVM.so.23.1
+      1542 KiB  privD=      0  /usr/lib/libgallium-26.3.1-arch1.3.so
+      1472 KiB  privD=   1472  [anon]
+      1452 KiB  privD=   1452  /usr/lib/libgallium-26.3.1-arch1.3.so
+      1435 KiB  privD=      0  /usr/lib/libavcodec.so.63.24.100
+      1356 KiB  privD=   1356  /usr/lib/libLLVM.so.23.1
+      1340 KiB  privD=      0  /home/grim/Work/omawall/target/release/omawall
+      1155 KiB  privD=      0  /usr/lib/libavformat.so.63.16.100
+       856 KiB  privD=    856  [anon]
+       744 KiB  privD=    744  [anon]
+       694 KiB  privD=      0  /usr/lib/libLLVM.so.23.1
+       644 KiB  privD=    644  [anon]
+       625 KiB  privD=      0  /usr/lib/libgallium-26.3.1-arch1.3.so
+
+fdinfo DRM: drm-client-id:	141 | drm-engine-compute:	577388 ns | drm-engine-dec:	325390537 ns | drm-engine-gfx:	59990109 ns | drm-memory-cpu: 	0 KiB | drm-memory-gtt: 	46804 KiB | drm-memory-vram:	22192 KiB | 
+done

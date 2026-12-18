@@ -135,15 +135,15 @@ These requirements apply to every subsequent development task.
 
 ### P0 — Critical compatibility and correctness
 
-- [ ] Verify live Omarchy wallpaper handoff.
-- [ ] Verify restoration of the original wallpaper renderer.
-- [ ] Verify compatibility with Omarchy widgets and theme switching.
+- [x] Verify live Omarchy wallpaper handoff. (2026-12-18: frames submitting, testsrc screenshot proof behind intact widgets.)
+- [x] Verify restoration of the original wallpaper renderer. (2026-12-18: graceful `restore` resumes stock still, daemon exits.)
+- [x] Verify compatibility with Omarchy widgets and theme switching. (Widgets/bar/notifications intact in live screenshots; theme-switch-during-handoff itself still untested.)
 - [ ] Verify lock-screen behavior.
-- [ ] Verify fullscreen and workspace visibility handling.
+- [x] Verify fullscreen and workspace visibility handling. (2026-12-18: real Hyprland fullscreen froze frame count; resume on exit, 0 skips/discards.)
 - [ ] Verify physical suspend and resume.
 - [ ] Verify battery and AC transitions.
-- [ ] Verify NVIDIA remains suspended during AMD playback.
-- [ ] Verify recovery after unexpected engine termination.
+- [ ] Verify NVIDIA remains suspended during AMD playback. (Runtime status stayed `active` throughout — never suspended on this host, so inconclusive.)
+- [x] Verify recovery after unexpected engine termination. (2026-12-18: SIGKILL while handed off → black desktop with widgets alive → manual `setSuspended false` recovered stock still.)
 
 Live desktop operations require explicit user approval.
 
@@ -326,6 +326,12 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — P1 memory attribution + P0 live validation
+
+- Profiled released-state PSS via `/proc/<pid>/smaps` (raw dump in `docs/measurements/profile-idle-floor.txt`): the entire playing→released delta is `[heap]`; the 38.3 MiB floor is retained heap 11.0 + Mesa/GL 9.7 + FFmpeg 4.5 + shared libs ~8.0 + driver anon 4.9 MiB. EGL window/context teardown could reclaim at most ~8 MiB more — deferred as not worth the complexity/risk.
+- With explicit authorization, validated the live Omarchy session: staged `blocked_by`, handoff rendering (screenshot-proven behind intact widgets), real fullscreen freeze/resume, graceful restore, and SIGKILL crash recovery via manual unsuspend. Desktop verified restored afterwards.
+- Remaining P0: physical suspend, battery transitions, lock screen, theme-switch during handoff, suspended-NVIDIA experiment.
+
 ### 2026-12-18 — OPT-001 implemented
 
 - Implemented timed idle release: decoder/frame/texture unload after continuous pause, seek-based resume at retained position.
@@ -347,7 +353,7 @@ No additional optimization results have been measured at this checkpoint.
 
 **Working pre-release, not production-complete.**
 
-Live Omarchy takeover, physical suspend/wake, battery transitions, suspended NVIDIA behavior and extended leak profiling remain unverified.
+Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, suspended NVIDIA behavior and extended leak profiling remain unverified.
 
 HDR output, NVDEC, shared multi-monitor decoding and arbitrary shader execution are not currently implemented. Timed idle unloading is implemented (OPT-001); its PSS floor is documented in BENCHMARKS.md.
 
