@@ -1,20 +1,347 @@
-# Omawall
-1. Discovered Omarchy 4.6.1-1 / Hyprland 0.57.2 and verified Wayland globals, native libraries and VA profiles.
-2. Selected wayland-client, EGL/GLES, FFmpeg and streaming image decoders. Build works using an isolated local libclang.
-3. Layer-shell, fractional scale, callbacks and output power implemented. Headless Sway tested.
-4. Static rendering: captured an exact match to a 1080p PNG.
-5. H.264 AMD VA-API to DRM PRIME to GLES works at 1080p30/60/120 and 4K30. Software YUV fallback exercised.
-6. Streaming GIF/WebP implemented. Optional GLES procedural feature built; waves shown on Sway.
-7. Per-output state, hotplug, rotation and fractional scale implemented.
-8. Socket2, logind, power events and callback gating implemented. Headless DPMS froze frame count and resumed successfully.
-9. Local socket, CLI, validated TOML and scheduler tested. 19 default / 21 full unit tests passed before performance changes.
-10. Shell suspension API identified and explicit handoff implemented. Live desktop handoff intentionally not activated.
-11. First measurements taken in private Wayland session. See BENCHMARKS.md.
-12. Removed a frame clone, repeated uniform lookups and the policy FD vector allocation. Trimmed free heap pages on source switches. Compared release profiles. RSS and 1080p30 CPU targets remain unmet.
-13. Packaged a default-feature Arch package via `makepkg --nodeps --nocheck` in an isolated staging checkout with local Clang. No privileged install. User service, hook, keybinding examples, reversible installer and documentation supplied.
+# Omawall — Development Progress
 
-## Validation checkpoint
+## 1. Project overview
 
-2026-12-18: `cargo fmt --check`, Clippy with warnings denied for both feature combinations, 19 default and 21 all-feature unit tests, both opt-in integration tests, default and all-feature release builds passed. Last release build includes procedural effects. `doctor` found one real Hyprland output and the stock shell owner. Hardware runs and resource measurements used private Sway with AMD GLES. Package contents verified; not installed.
+- Project: Omawall
+- Version: v0.1.0
+- Status: Working pre-release
+- Repository: `/home/grim/Work/omawall/`
+- Last verified checkpoint: 2026-12-18
+- Language: Rust
+- Target platform: Omarchy Linux / Hyprland / Wayland
+- Git checkpoint: Working implementation committed by the user.
 
-**Pre-release, not complete against every target.** Live Omarchy takeover, physical suspend/wake, battery transitions, suspended NVIDIA behavior and extended leak profiling remain unverified. No HDR output, NVDEC, shared multi-monitor decoder, deep idle unload or arbitrary shader execution. See ARCHITECTURE.md and BENCHMARKS.md for evidence and limitations.
+### Primary objective
+
+Build an exceptionally resource-efficient native Rust live wallpaper engine for Omarchy without compromising original video resolution, frame rate, color fidelity or playback quality.
+
+Optimize the engine, not the video.
+
+## 2. Development environment
+
+| Component | Environment |
+|---|---|
+| OS | Omarchy 4.6.1-1 |
+| Compositor | Hyprland 0.57.2 |
+| Rust | 1.100.1 |
+| Integrated GPU | AMD Radeon Vega Renoir |
+| Dedicated GPU | NVIDIA GTX 1650 Ti Mobile |
+| Display | 1920 × 1080, 144 Hz |
+| Display mode | SDR, sRGB |
+| Rendering | EGL / OpenGL ES |
+| Hardware decoding | AMD VA-API |
+| Multimedia | Native FFmpeg libraries |
+| Test compositor | Isolated Sway session |
+
+Prefer the AMD integrated GPU. Avoid unnecessary NVIDIA GPU activation.
+
+## 3. Completed development phases
+
+- [x] Phase 1 — Environment discovery: Verified Omarchy, Hyprland, Wayland globals, native libraries and VA profiles.
+- [x] Phase 2 — Architecture selection: Selected wayland-client, EGL/GLES, FFmpeg bindings and streaming image decoders. Build works using isolated local libclang.
+- [x] Phase 3 — Native Wayland rendering: Layer-shell, fractional scaling, frame callbacks and output power handling implemented. Tested using headless Sway.
+- [x] Phase 4 — Static wallpapers: Captured an exact match to a 1080p PNG.
+- [x] Phase 5 — Video playback: H.264 AMD VA-API to DRM PRIME to GLES verified at 1080p30/60/120 and 4K30. Software YUV fallback exercised.
+- [x] Phase 6 — Animated and procedural wallpapers: Streaming GIF/WebP implemented. Optional GLES procedural feature built and tested.
+- [x] Phase 7 — Multi-monitor management: Per-output state, hotplug, rotation and fractional scaling implemented.
+- [x] Phase 8 — Resource management: Socket2, logind, power events and callback gating implemented. Headless DPMS successfully paused and resumed playback.
+- [x] Phase 9 — CLI and configuration: Local socket IPC, CLI, validated TOML configuration and scheduler implemented and tested.
+- [x] Phase 10 — Initial Omarchy integration: Shell suspension API identified and explicit handoff implemented. Live desktop handoff remains unverified.
+- [x] Phase 11 — Initial benchmarking: Measurements collected in a private Wayland session.
+- [x] Phase 12 — Initial optimization: Removed a frame clone, repeated uniform lookups and policy FD vector allocation. Trimmed free heap pages during source switches. Compared release profiles.
+- [x] Phase 13 — Packaging: Created default-feature Arch package using isolated staging checkout and local Clang. User service, hooks, keybindings, reversible installer and documentation supplied.
+
+Completion of these initial phases does not imply that all production requirements or performance targets have been satisfied.
+
+## 4. Current performance baseline
+
+Measurements from the isolated Sway session using the AMD integrated GPU.
+
+| Workload | CPU | RSS | PSS |
+|---|---:|---:|---:|
+| Idle | 0.00% | 29.8 MiB | 8.6 MiB |
+| Static PNG | 0.00% | 94.0 MiB | 30.3 MiB |
+| 1080p30 hardware | 3.20% | 110.9 MiB | 41.5 MiB |
+| 1080p60 hardware | 6.80% | 110.9 MiB | 44.6 MiB |
+| 1080p120 hardware | 10.60% | 110.3 MiB | 41.3 MiB |
+| 4K30 hardware | 4.40% | 116.2 MiB | 50.0 MiB |
+| Paused | 0.00% | 110.4 MiB | 44.2 MiB |
+| Display off | 0.00% | 110.4 MiB | 44.2 MiB |
+| 1080p30 software | 30.80% | 150.7 MiB | 84.4 MiB |
+
+CPU percentages represent one logical CPU core.
+
+Tested hardware-decoded Quality workloads reported zero intentional frame skips and zero compositor discards.
+
+Three-minute stability testing showed stable RSS and file-descriptor counts.
+
+Original CPU and RSS targets remain unmet. Video quality was not intentionally reduced to achieve these results.
+
+Refer to BENCHMARKS.md for methodology and supporting measurements.
+
+## 5. Validation checkpoint
+
+Last verified: 2026-12-18.
+
+| Validation | Result |
+|---|---|
+| Rustfmt | Passed |
+| Clippy — default features | Passed |
+| Clippy — all features | Passed |
+| Default unit tests | 19 passed |
+| All-feature unit tests | 21 passed |
+| Opt-in Wayland integration tests | 2 passed |
+| Default release build | Passed |
+| All-feature release build | Passed |
+| Arch package creation | Passed |
+| Package contents verification | Passed |
+
+The last release build includes procedural effects.
+
+The doctor command detected one real Hyprland output and the stock Omarchy Shell owner.
+
+Hardware playback and resource measurements were performed using private Sway with AMD GLES.
+
+The Arch package was created using `makepkg --nodeps --nocheck` in an isolated staging checkout. Tests were executed separately.
+
+No privileged installation or service activation was performed.
+
+## 6. Non-negotiable engineering constraints
+
+These requirements apply to every subsequent development task.
+
+- Preserve original video resolution and source timestamps.
+- Preserve source frame rate within hardware and display capabilities.
+- Preserve color fidelity and supported bit depth.
+- Never silently downscale, recompress or intentionally degrade video quality.
+- Quality mode remains the default.
+- All application logic remains in Rust.
+- Native graphics and multimedia libraries through Rust bindings are permitted.
+- No MPV or FFmpeg playback subprocesses.
+- No external wallpaper engine backend.
+- No X11 or XWayland dependency.
+- No heavyweight GUI frameworks or unnecessary runtimes.
+- Prefer event-driven processing over polling.
+- Avoid busy-waiting and unbounded allocations.
+- Prefer zero-copy or minimal-copy rendering.
+- Prefer AMD integrated graphics.
+- Do not unnecessarily activate the NVIDIA GPU.
+- Preserve existing working functionality.
+- Profile before optimizing.
+- Never fabricate benchmark results.
+- Never sacrifice correctness or stability to achieve resource targets.
+
+## 7. Remaining development backlog
+
+### P0 — Critical compatibility and correctness
+
+- [ ] Verify live Omarchy wallpaper handoff.
+- [ ] Verify restoration of the original wallpaper renderer.
+- [ ] Verify compatibility with Omarchy widgets and theme switching.
+- [ ] Verify lock-screen behavior.
+- [ ] Verify fullscreen and workspace visibility handling.
+- [ ] Verify physical suspend and resume.
+- [ ] Verify battery and AC transitions.
+- [ ] Verify NVIDIA remains suspended during AMD playback.
+- [ ] Verify recovery after unexpected engine termination.
+
+Live desktop operations require explicit user approval.
+
+### P1 — CPU and memory optimization
+
+- [ ] Profile existing video rendering hot path.
+- [ ] Identify CPU bottlenecks using available profiling tools.
+- [ ] Investigate static wallpaper memory overhead.
+- [ ] Separate shared library memory from private allocations.
+- [ ] Measure USS, PSS and private dirty memory.
+- [ ] Investigate decoder surface allocation.
+- [ ] Investigate repeated EGLImage imports and texture creation.
+- [ ] Eliminate unnecessary synchronization and allocations.
+- [ ] Implement extended inactivity memory reclamation.
+- [ ] Implement deep idle decoder unloading.
+- [ ] Measure resume latency after resource reclamation.
+- [ ] Investigate software decoding overhead.
+- [ ] Benchmark every significant optimization.
+
+### P2 — Reliability and scalability
+
+- [ ] Perform 30-minute stability testing.
+- [ ] Perform one-hour stability testing.
+- [ ] Perform extended multi-hour leak profiling.
+- [ ] Test repeated wallpaper switching.
+- [ ] Test repeated pause/resume cycles.
+- [ ] Test corrupted and unsupported media.
+- [ ] Implement shared decoding for identical multi-monitor wallpapers.
+- [ ] Verify multi-monitor resource sharing and synchronization.
+- [ ] Verify 8K playback where hardware permits.
+- [ ] Perform comparable benchmarks against existing wallpaper engines.
+
+### P3 — Optional future functionality
+
+- [ ] HDR output.
+- [ ] Optional NVIDIA NVDEC support.
+- [ ] Additional color-management capabilities.
+- [ ] Additional procedural effects.
+- [ ] Evaluate unrestricted shader support only if security and resource constraints can be satisfied.
+
+Do not prioritize optional functionality over existing performance and stability issues.
+
+## 8. Performance optimization targets
+
+These are aspirational targets, not mandatory limits.
+
+| Metric | Current | Target |
+|---|---:|---:|
+| Idle CPU | 0.00% | Maintain 0% |
+| Static CPU | 0.00% | Maintain 0% |
+| Paused CPU | 0.00% | Maintain 0% |
+| 1080p30 CPU | 3.20% | 1–2% |
+| 1080p60 CPU | 6.80% | 2–4% |
+| 1080p120 CPU | 10.60% | 4–7% |
+| 4K30 CPU | 4.40% | 2–3% |
+| Idle PSS | 8.6 MiB | 5–8 MiB |
+| Static PSS | 30.3 MiB | 10–20 MiB |
+| 1080p30 PSS | 41.5 MiB | 20–35 MiB |
+| Extended paused PSS | 44.2 MiB baseline | 10–20 MiB |
+
+Prioritize actual private memory and PSS reductions over cosmetic RSS improvements.
+
+If a target is technically unrealistic, document the measured bottleneck instead of degrading video quality.
+
+## 9. Current task — Next coding session
+
+Task ID: OPT-001
+
+Status: Pending
+
+Objective: Reduce unnecessary memory retention during paused playback and extended inactivity.
+
+Current baseline:
+
+- Paused CPU: 0.00%.
+- Paused RSS: 110.4 MiB.
+- Paused PSS: 44.2 MiB.
+
+Implementation scope:
+
+1. Inspect the existing pause/resume implementation.
+2. Identify resources retained during paused playback.
+3. Measure memory mappings and private allocations.
+4. Release unnecessary frame references, buffers and textures where safe.
+5. Evaluate configurable decoder unloading during extended inactivity.
+6. Preserve playback position and the last displayed frame where required.
+7. Resume without visible corruption or unnecessary quality degradation.
+8. Run relevant tests.
+9. Measure before-and-after memory consumption and resume latency.
+10. Update BENCHMARKS.md and this progress file.
+
+Do not assume which resources are responsible for memory retention. Profile first.
+
+Acceptance criteria:
+
+- Paused CPU remains approximately zero.
+- Extended inactivity reduces actual memory consumption where technically achievable.
+- Playback resumes correctly.
+- Original video quality remains unchanged.
+- No new resource leaks.
+- Relevant tests pass.
+- Changes and measured results are documented.
+
+Do not begin unrelated features during this task.
+
+## 10. Coding-agent continuation instructions
+
+When starting a new session:
+
+1. Read AGENTS.md if present.
+2. Read this file.
+3. Read relevant sections of ARCHITECTURE.md and BENCHMARKS.md.
+4. Inspect Git status and recent commits.
+5. Continue the current task.
+6. Read only source files relevant to the current task.
+7. Avoid repeating completed environment discovery.
+8. Avoid rewriting working components without justification.
+9. Prefer small, measurable changes.
+10. Run targeted tests during implementation.
+11. Run broader validation before declaring a task complete.
+12. Update documentation and the continuation checkpoint.
+
+Keep responses concise. Prioritize implementation and evidence over lengthy explanations.
+
+If the session approaches its usage or context limit, stop at a safe checkpoint and document:
+
+- Completed work.
+- Modified files.
+- Remaining work.
+- Last successful build or test.
+- Outstanding errors.
+- Benchmark results.
+- Exact next action.
+
+Do not mark incomplete tasks as completed.
+
+Do not automatically commit, push or install changes unless authorized by the user.
+
+## 11. Approval boundaries
+
+Allowed:
+
+- Inspecting repository files.
+- Editing project source code.
+- Compiling the application.
+- Running non-destructive tests.
+- Profiling and benchmarking.
+- Updating project documentation.
+- Creating release packages.
+
+Explicit user approval required:
+
+- Privileged package installation.
+- Destructive operations.
+- Live Omarchy wallpaper replacement.
+- Existing desktop configuration modifications.
+- Service activation.
+- Physical suspend testing.
+- Changes to system-level GPU configuration.
+
+## 12. Session history
+
+### 2026-12-18 — Initial implementation
+
+- Completed initial implementation phases.
+- Verified native Wayland rendering.
+- Verified AMD hardware-accelerated playback.
+- Implemented static, animated and procedural wallpaper support.
+- Implemented CLI, IPC, configuration and packaging.
+- Collected initial resource measurements.
+- Passed build and test validation.
+- Documented remaining production limitations.
+
+### 2026-12-18 — Development checkpoint
+
+- User committed the existing working implementation.
+- Prepared continuation workflow for multiple coding agents.
+- Established prioritized development backlog.
+- Selected OPT-001 as the next optimization task.
+
+No additional optimization results have been measured at this checkpoint.
+
+## 13. Reference documents
+
+- README.md — Building, installation, usage and troubleshooting.
+- ARCHITECTURE.md — Technical architecture and implementation decisions.
+- BENCHMARKS.md — Performance measurements and methodology.
+- PROGRESS.md — Current development state and next task.
+- AGENTS.md — Persistent coding-agent instructions, if present.
+- examples/config.toml — Configuration example.
+- benches/wayland.sh — Reproducible benchmark script.
+
+## 14. Current release status
+
+**Working pre-release, not production-complete.**
+
+Live Omarchy takeover, physical suspend/wake, battery transitions, suspended NVIDIA behavior and extended leak profiling remain unverified.
+
+HDR output, NVDEC, shared multi-monitor decoding, deep idle unloading and arbitrary shader execution are not currently implemented.
+
+The next development priority is measurable CPU and memory optimization while preserving original video quality and existing functionality.
