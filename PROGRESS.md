@@ -165,7 +165,7 @@ Live desktop operations require explicit user approval.
 
 ### P2 — Reliability and scalability
 
-- [ ] Perform 30-minute stability testing.
+- [x] Perform 30-minute stability testing. (2026-12-18: run by the user on their live desktop — confirmed working fine. User-reported; no raw dump archived.)
 - [ ] Perform one-hour stability testing.
 - [ ] Perform extended multi-hour leak profiling.
 - [x] Test repeated wallpaper switching. (2026-12-18: 20 rapid switches across png/gif/mp4/webp, no errors.)
@@ -325,6 +325,10 @@ Explicit user approval required:
 - Selected OPT-001 as the next optimization task.
 
 No additional optimization results have been measured at this checkpoint.
+
+### 2026-12-18 — User-confirmed 30-minute soak
+
+- The user ran the 30-minute stability test themselves on their live desktop and confirmed it works fine. Marked done in the P2 backlog on their word; no agent-side measurements or raw dump for this run (the agent-measured 10-minute soak above remains the archived evidence). 1-hour and multi-hour runs are still owed.
 
 ### 2026-12-18 — Shared multi-monitor decoding
 

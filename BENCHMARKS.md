@@ -169,7 +169,7 @@ Still **unverified**: physical suspend/resume, battery transitions, lock screen,
 | CPU per 2 s sample | 4.00% | 3.00% | 2.5–4.0% band throughout |
 | Skips / discards / errors | 0 | 0 | **never fired** |
 
-No leak signature over ~17k frames. This extends (not replaces) the earlier 3-minute run; 30-minute, 1-hour and multi-hour runs remain on the backlog.
+No leak signature over ~17k frames. This extends (not replaces) the earlier 3-minute run. A separate 30-minute run was completed by the user on their live desktop and confirmed working (user-reported, no raw dump archived); 1-hour and multi-hour runs remain on the backlog.
 
 ## 🖥️🖥️ Shared multi-monitor decoding (2026-12-18, private Sway + AMD)
 
