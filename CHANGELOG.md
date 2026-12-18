@@ -4,6 +4,9 @@
 
 All notable changes to Omawall. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/).
 
+[![Release](https://img.shields.io/github/v/release/yash1648/omawall)](https://github.com/yash1648/omawall/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/yash1648/omawall/total)](https://github.com/yash1648/omawall/releases)
+
 </div>
 
 ---

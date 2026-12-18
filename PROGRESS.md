@@ -3,7 +3,7 @@
 ## 1. Project overview
 
 - Project: Omawall
-- Version: v0.1.0
+- Version: v0.1.2
 - Status: Working pre-release
 - Repository: `/home/grim/Work/omawall/`
 - Last verified checkpoint: 2026-12-18
@@ -364,9 +364,13 @@ No additional optimization results have been measured at this checkpoint.
 ## 13. Reference documents
 
 - README.md — Building, installation, usage and troubleshooting.
+- INSTALLATION.md — All install methods, autostart, updates, uninstall, troubleshooting.
 - ARCHITECTURE.md — Technical architecture and implementation decisions.
 - BENCHMARKS.md — Performance measurements and methodology.
 - PROGRESS.md — Current development state and next task.
+- CHANGELOG.md — Release history.
+- CONTRIBUTING.md — Developer setup, safety rules and Git conventions.
+- SECURITY.md — Trust model and vulnerability reporting.
 - AGENTS.md — Persistent coding-agent instructions, if present.
 - examples/config.toml — Configuration example.
 - benches/wayland.sh — Reproducible benchmark script.

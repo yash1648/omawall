@@ -20,6 +20,29 @@
 | **Bounded by construction** | One pending sample per output · ≤4 presentation-feedback requests in flight · capped file sizes, dimensions, queues and IPC messages |
 | **Fail loudly, degrade never** | Media/driver errors surface in `status`. Nothing silently lowers quality to hit a budget |
 
+## 🗺️ System at a glance
+
+```mermaid
+flowchart LR
+    MEDIA["🎬 Local media<br/>video · gif · stills"]
+    CLI["⌨️ omawall CLI<br/>Unix socket IPC"]
+    EV["🌙 Hyprland events<br/>fullscreen · DPMS · suspend"]
+    DEC["⚙️ Decoder<br/>VA-API → DRM PRIME<br/>software YUV fallback"]
+    RET["🗂️ Retained frame<br/>one per generation,<br/>shared across outputs"]
+    ENG["🔁 Engine<br/>single ppoll loop<br/>PTS scheduler"]
+    R1["🖥️ Renderer · eDP-1<br/>EGL / GLES"]
+    R2["🖥️ Renderer · DP-1<br/>EGL / GLES"]
+
+    MEDIA --> DEC --> RET
+    RET --> R1
+    RET --> R2
+    CLI --> ENG
+    EV --> ENG
+    ENG -->|"advance when due<br/>+ frame callback ready"| DEC
+    ENG -->|"pause / release / swap"| R1
+    ENG -->|"pause / release / swap"| R2
+```
+
 ## 🪟 Surfaces & event flow
 
 **[`src/display.rs`](src/display.rs)** binds one background layer per output:

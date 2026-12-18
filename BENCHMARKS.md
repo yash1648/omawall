@@ -10,6 +10,9 @@
 
 ---
 
+> [!IMPORTANT]
+> **Headlines:** idle/static/paused = **0.00% CPU** · 1080p30 hardware decode = **3.2%** · two monitors sharing one decoder = **4.8%** (vs 9.8% unshared) · idle release halves heap · 10-min soak drift ≈ **0**
+
 ## 🔬 Methodology — read this first
 
 | | |
