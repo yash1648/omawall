@@ -1,0 +1,235 @@
+use crate::{
+    config::Config,
+    decoder::{Decoder, Frame},
+    images::{Images, Picture},
+    render::Renderer,
+};
+use anyhow::{Context, Result, ensure};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+enum Reader {
+    Image(Images),
+    Video(Decoder),
+    Still,
+    #[cfg(feature = "procedural")]
+    Shader(Box<crate::procedural::Procedural>, Duration),
+}
+enum Sample {
+    Image(Picture),
+    Video(Frame),
+    #[cfg(feature = "procedural")]
+    Shader(Duration),
+}
+impl Sample {
+    fn pts(&self) -> Duration {
+        match self {
+            Self::Image(i) => i.pts,
+            Self::Video(f) => f.pts,
+            #[cfg(feature = "procedural")]
+            Self::Shader(t) => *t,
+        }
+    }
+}
+impl Reader {
+    fn next(&mut self) -> Result<Option<Sample>> {
+        Ok(match self {
+            Self::Image(i) => Some(Sample::Image(i.next_frame()?)),
+            Self::Video(v) => Some(Sample::Video(v.next_frame()?)),
+            Self::Still => None,
+            #[cfg(feature = "procedural")]
+            Self::Shader(_, t) => {
+                let pts = *t;
+                *t += Duration::from_nanos(33_333_333);
+                Some(Sample::Shader(pts))
+            }
+        })
+    }
+}
+
+#[derive(Default)]
+struct Clock {
+    origin: Option<Instant>,
+    pause: Option<Instant>,
+    last_pts: Option<Duration>,
+}
+impl Clock {
+    fn pause(&mut self, now: Instant, stop: bool) {
+        if stop {
+            self.pause.get_or_insert(now);
+        } else if let Some(since) = self.pause.take()
+            && let Some(base) = &mut self.origin
+        {
+            *base += now - since
+        }
+    }
+    fn due(&self, pts: Duration, speed: f64) -> Result<Option<Instant>> {
+        let offset = Duration::try_from_secs_f64(pts.as_secs_f64() / speed)?;
+        self.origin
+            .map(|base| base.checked_add(offset).context("invalid PTS"))
+            .transpose()
+    }
+    fn skip(&self, t: Duration, cap: Option<u32>, speed: f64) -> bool {
+        self.last_pts.zip(cap).is_some_and(|(prev, hz)| {
+            t.saturating_sub(prev).as_secs_f64() + 0.000_001 < speed / f64::from(hz)
+        })
+    }
+}
+pub struct Playback {
+    reader: Reader,
+    pending: Option<Sample>,
+    // Keep the VA surface alive until the texture is replaced, without av_frame_clone.
+    displayed: Option<Frame>,
+    clock: Clock,
+    pub backend: &'static str,
+    pub size: (u32, u32),
+    pub late: u64,
+    pub skipped: u64,
+}
+impl Playback {
+    pub fn open(spec: &str, node: Option<&Path>) -> Result<Self> {
+        let path = Path::new(spec);
+        let ext = path
+            .extension()
+            .and_then(|x| x.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let (mut reader, backend) = match ext.as_str() {
+            "png" | "jpg" | "jpeg" | "webp" | "gif" => {
+                (Reader::Image(Images::open(path)?), "image")
+            }
+            "mp4" | "mkv" | "webm" | "m4v" => {
+                let decoder = Decoder::open(path, node)?;
+                let name = if decoder.hardware() {
+                    "vaapi-dmabuf"
+                } else {
+                    "software"
+                };
+                (Reader::Video(decoder), name)
+            }
+            #[cfg(feature = "procedural")]
+            "owshader" | "" => (
+                Reader::Shader(
+                    Box::new(crate::procedural::Procedural::new(spec)?),
+                    Duration::ZERO,
+                ),
+                "gles",
+            ),
+            _ => anyhow::bail!("unsupported media extension"),
+        };
+        let pending = reader.next()?;
+        Ok(Self {
+            reader,
+            pending,
+            displayed: None,
+            clock: Clock::default(),
+            backend,
+            size: (0, 0),
+            late: 0,
+            skipped: 0,
+        })
+    }
+    pub fn pause(&mut self, now: Instant, stop: bool) {
+        self.clock.pause(now, stop)
+    }
+    pub fn deadline(&self, speed: f64) -> Result<Option<Instant>> {
+        match &self.pending {
+            Some(sample) => Ok(Some(
+                self.clock
+                    .due(sample.pts(), speed)?
+                    .unwrap_or_else(Instant::now),
+            )),
+            None => Ok(None),
+        }
+    }
+    pub fn draw(
+        &mut self,
+        renderer: &mut Renderer,
+        w: u32,
+        h: u32,
+        c: &Config,
+        advance: bool,
+    ) -> Result<()> {
+        if advance {
+            let sample = self.pending.take().context("missing frame")?;
+            let pts = sample.pts();
+            if let Some(d) = self.clock.due(pts, c.speed)?
+                && d.elapsed() > Duration::from_millis(8)
+            {
+                self.late += 1
+            }
+            match sample {
+                Sample::Video(f) => {
+                    let raw = f.raw();
+                    self.size = (raw.width as u32, raw.height as u32);
+                    renderer.upload_video(raw)?;
+                    if raw.format == crate::av::AVPixelFormat_AV_PIX_FMT_DRM_PRIME {
+                        self.displayed = Some(f);
+                    }
+                }
+                Sample::Image(i) => {
+                    self.size = (i.width, i.height);
+                    renderer.upload_image(i.width, i.height, &i.rgba)?;
+                    if !i.animated {
+                        self.reader = Reader::Still;
+                    }
+                }
+                #[cfg(feature = "procedural")]
+                Sample::Shader(_) => self.size = (w, h),
+            }
+            self.clock.last_pts = Some(pts);
+        }
+        #[cfg(feature = "procedural")]
+        if let Reader::Shader(shader, _) = &self.reader {
+            return shader.draw(w, h, self.clock.last_pts.unwrap_or_default().as_secs_f32());
+        }
+        renderer.draw(w, h, &c.scaling)
+    }
+    pub fn advance(&mut self, cap: Option<u32>, speed: f64) -> Result<()> {
+        self.clock.origin.get_or_insert_with(Instant::now);
+        for _ in 0..2048 {
+            self.pending = self.reader.next()?;
+            let Some(frame) = &self.pending else {
+                return Ok(());
+            };
+            ensure!(
+                Some(frame.pts()) > self.clock.last_pts,
+                "non-monotonic timestamp"
+            );
+            if !self.clock.skip(frame.pts(), cap, speed) {
+                return Ok(());
+            }
+            self.skipped += 1;
+        }
+        anyhow::bail!("excessive frame density")
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn variable_pts_and_resume() {
+        let now = Instant::now();
+        let mut clock = Clock {
+            origin: Some(now),
+            ..Default::default()
+        };
+        clock.pause(now, true);
+        clock.pause(now + Duration::from_secs(5), false);
+        assert_eq!(
+            clock.due(Duration::from_millis(83), 1.).unwrap(),
+            Some(now + Duration::from_millis(5083))
+        );
+    }
+    #[test]
+    fn no_quality_skips() {
+        let c = Clock {
+            last_pts: Some(Duration::ZERO),
+            ..Default::default()
+        };
+        assert!(!c.skip(Duration::from_nanos(1), None, 1.));
+        assert!(c.skip(Duration::from_millis(16), Some(30), 1.));
+    }
+}
