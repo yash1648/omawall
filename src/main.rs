@@ -509,7 +509,9 @@ fn main() -> Result<()> {
             // land after the new daemon's startup handoff (restart race —
             // new daemon believes handoff=true while stock paints over it).
             let old_pid = ipc::call(&["pid".into()]).unwrap_or_default();
-            ipc::call(&["stop".into()])?;
+            // Tolerate an already-stopped/unreachable daemon: restart must
+            // still come up cleanly instead of aborting on the stop call.
+            let _ = ipc::call(&["stop".into()]);
             for _ in 0..100 {
                 if ipc::call(&["pid".into()]).is_err() {
                     break;
