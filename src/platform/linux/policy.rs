@@ -10,6 +10,7 @@ use std::time::Duration;
 
 pub struct Policy {
     hypr: Option<Hypr>,
+    x11: Option<super::x11::X11Policy>,
     power: Option<File>,
     sleep: Option<logind::Bus>,
     battery: bool,
@@ -22,6 +23,9 @@ impl Policy {
             .is_some_and(|h| std::mem::take(&mut h.layers_dirty))
     }
     pub fn background_owner(&self) -> io::Result<Option<String>> {
+        if super::is_x11() {
+            return Ok(None);
+        }
         let Some(h) = &self.hypr else {
             if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
                 return Err(io::Error::other("Hyprland IPC unavailable"));
@@ -46,8 +50,14 @@ impl Policy {
     }
     pub fn new() -> Self {
         let power = power_events().ok();
+        let x11_session = super::is_x11();
         Self {
-            hypr: Hypr::connect(),
+            hypr: if x11_session { None } else { Hypr::connect() },
+            x11: if x11_session {
+                super::x11::X11Policy::connect()
+            } else {
+                None
+            },
             battery: power.is_some() && discharging(),
             power,
             sleep: logind::Bus::connect(),
@@ -57,6 +67,7 @@ impl Policy {
     pub fn fds(&self) -> impl Iterator<Item = i32> {
         [
             self.hypr.as_ref().map(|h| h.events.as_raw_fd()),
+            self.x11.as_ref().map(super::x11::X11Policy::fd),
             self.power.as_ref().map(AsRawFd::as_raw_fd),
             self.sleep.as_ref().map(|s| s.fd),
         ]
@@ -70,6 +81,12 @@ impl Policy {
             && h.dispatch().is_err()
         {
             self.hypr = None;
+        }
+        if let Some(x) = &mut self.x11
+            && x.fd() == fd
+            && x.dispatch().is_err()
+        {
+            self.x11 = None;
         }
         if let Some(p) = &mut self.power
             && p.as_raw_fd() == fd
@@ -93,6 +110,7 @@ impl Policy {
 
     pub fn covered(&self, name: &str) -> bool {
         self.hypr.as_ref().is_some_and(|h| h.covered.contains(name))
+            || self.x11.as_ref().is_some_and(|x| x.covered(name))
     }
 
     pub fn on_battery(&self) -> bool {
@@ -399,6 +417,7 @@ mod tests {
                 covered: HashSet::from(["DP".into()]),
                 layers_dirty: false,
             }),
+            x11: None,
             power: None,
             sleep: None,
             battery: false,

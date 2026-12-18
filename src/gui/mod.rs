@@ -7,13 +7,21 @@ mod keys;
 mod thumb;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "linux")]
+mod x11;
 
 use anyhow::Result;
 
 pub fn run() -> Result<()> {
     #[cfg(target_os = "linux")]
     {
-        wayland::run()
+        if crate::platform::linux::is_wayland() {
+            wayland::run()
+        } else if crate::platform::linux::is_x11() {
+            x11::run()
+        } else {
+            anyhow::bail!("neither WAYLAND_DISPLAY nor DISPLAY is set")
+        }
     }
     #[cfg(not(target_os = "linux"))]
     {

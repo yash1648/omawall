@@ -2,6 +2,7 @@ pub mod autostart;
 pub mod egl;
 pub mod policy;
 pub mod wayland;
+pub mod x11;
 
 use super::{HdrKind, OutputInfo, OutputTimings, WakeEvents};
 use crate::{config, ipc::Server};
@@ -21,8 +22,56 @@ pub fn proc_address(name: &str) -> *const std::ffi::c_void {
     egl::proc_address(name)
 }
 
-pub type GlContext = egl::Context;
-pub type GlWindow = egl::Window;
+pub fn is_wayland() -> bool {
+    env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+pub fn is_x11() -> bool {
+    !is_wayland() && env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+pub enum GlContext {
+    Wayland(Rc<egl::Context>),
+    X11(Rc<x11::EglContext>),
+}
+
+impl GlContext {
+    pub fn ten_bit(&self) -> bool {
+        match self {
+            Self::Wayland(c) => c.ten_bit(),
+            Self::X11(c) => c.ten_bit(),
+        }
+    }
+}
+
+pub enum GlWindow {
+    Wayland(egl::Window),
+    X11(x11::EglWindow),
+}
+
+impl GlWindow {
+    pub fn resize(&self, w: u32, h: u32) {
+        match self {
+            Self::Wayland(win) => win.resize(w, h),
+            Self::X11(win) => win.resize(w, h),
+        }
+    }
+
+    pub fn bind(&self) -> Result<()> {
+        match self {
+            Self::Wayland(win) => win.bind(),
+            Self::X11(win) => win.bind(),
+        }
+    }
+
+    pub fn swap(&self) -> Result<()> {
+        match self {
+            Self::Wayland(win) => win.swap(),
+            Self::X11(win) => win.swap(),
+        }
+    }
+}
+
 pub type Policy = policy::Policy;
 
 pub struct Signals {
@@ -93,71 +142,123 @@ fn poll_fds(fds: &mut [libc::pollfd], deadline: Option<Instant>) -> Result<()> {
     Ok(())
 }
 
+enum DisplayBackend {
+    Wayland(Box<wayland::Display>),
+    X11(x11::Display),
+}
+
 pub struct Display {
-    inner: wayland::Display,
+    inner: DisplayBackend,
     fds: Vec<libc::pollfd>,
 }
 
 impl Display {
     pub fn connect() -> Result<Self> {
+        let inner = if is_wayland() {
+            DisplayBackend::Wayland(Box::new(wayland::Display::connect()?))
+        } else if is_x11() {
+            DisplayBackend::X11(x11::Display::connect()?)
+        } else {
+            bail!("neither WAYLAND_DISPLAY nor DISPLAY is set");
+        };
         Ok(Self {
-            inner: wayland::Display::connect()?,
+            inner,
             fds: Vec::with_capacity(8),
         })
     }
 
     pub fn outputs(&self) -> Vec<OutputInfo> {
-        self.inner
-            .outputs
-            .iter()
-            .map(|o| OutputInfo {
-                id: o.id,
-                name: o.name.clone(),
-                width: o.width,
-                height: o.height,
-                powered: o.powered,
-                ready: o.ready,
-                timings: o.timings.as_ref().map(|t| OutputTimings {
-                    presented: t.presented,
-                    discarded: t.discarded,
-                    interval_us: t.interval_us,
-                }),
-            })
-            .collect()
+        match &self.inner {
+            DisplayBackend::Wayland(d) => d
+                .outputs
+                .iter()
+                .map(|o| OutputInfo {
+                    id: o.id,
+                    name: o.name.clone(),
+                    width: o.width,
+                    height: o.height,
+                    powered: o.powered,
+                    ready: o.ready,
+                    timings: o.timings.as_ref().map(|t| OutputTimings {
+                        presented: t.presented,
+                        discarded: t.discarded,
+                        interval_us: t.interval_us,
+                    }),
+                })
+                .collect(),
+            DisplayBackend::X11(d) => d
+                .outputs
+                .iter()
+                .map(|o| OutputInfo {
+                    id: o.id,
+                    name: o.name.clone(),
+                    width: o.width,
+                    height: o.height,
+                    powered: o.powered,
+                    ready: o.ready,
+                    timings: None,
+                })
+                .collect(),
+        }
     }
 
     pub fn create_gl_context(&self) -> Result<Rc<GlContext>> {
-        egl::Context::new(self.inner.raw())
+        match &self.inner {
+            DisplayBackend::Wayland(d) => {
+                Ok(Rc::new(GlContext::Wayland(egl::Context::new(d.raw())?)))
+            }
+            DisplayBackend::X11(d) => Ok(Rc::new(GlContext::X11(d.create_gl_context()?))),
+        }
     }
 
     pub fn create_window(&self, ctx: &Rc<GlContext>, id: u32, w: u32, h: u32) -> Result<GlWindow> {
-        let o = self
-            .inner
-            .outputs
-            .iter()
-            .find(|o| o.id == id)
-            .ok_or_else(|| anyhow::anyhow!("missing output {id}"))?;
-        ctx.window(&o.surface, w, h)
+        match (&self.inner, ctx.as_ref()) {
+            (DisplayBackend::Wayland(d), GlContext::Wayland(c)) => {
+                let o = d
+                    .outputs
+                    .iter()
+                    .find(|o| o.id == id)
+                    .ok_or_else(|| anyhow::anyhow!("missing output {id}"))?;
+                Ok(GlWindow::Wayland(c.window(&o.surface, w, h)?))
+            }
+            (DisplayBackend::X11(d), GlContext::X11(c)) => {
+                Ok(GlWindow::X11(d.create_window(c, id, w, h)?))
+            }
+            _ => bail!("display/context backend mismatch"),
+        }
     }
 
     pub fn dispatch(&mut self) -> Result<()> {
-        self.inner.dispatch()
+        match &mut self.inner {
+            DisplayBackend::Wayland(d) => d.dispatch(),
+            DisplayBackend::X11(d) => d.dispatch(),
+        }
     }
 
     pub fn flush(&self) -> Result<()> {
-        self.inner.flush()
+        match &self.inner {
+            DisplayBackend::Wayland(d) => d.flush(),
+            DisplayBackend::X11(d) => d.flush(),
+        }
     }
 
     pub fn request_frame(&mut self, id: u32) {
-        self.inner.request_frame(id)
+        if let DisplayBackend::Wayland(d) = &mut self.inner {
+            d.request_frame(id);
+        }
     }
 
     pub fn surface_hdr(&mut self, id: u32, kind: Option<HdrKind>) -> bool {
-        self.inner.surface_hdr(id, kind)
+        match &mut self.inner {
+            DisplayBackend::Wayland(d) => d.surface_hdr(id, kind),
+            DisplayBackend::X11(_) => false,
+        }
     }
 
     pub fn unmap(&mut self, id: u32) {
-        self.inner.unmap(id)
+        if let DisplayBackend::Wayland(d) = &mut self.inner {
+            d.unmap(id);
+        }
     }
 
     pub fn wait_events(
@@ -167,11 +268,15 @@ impl Display {
         policy: &mut Policy,
         deadline: Option<Instant>,
     ) -> Result<WakeEvents> {
+        let display_fd = match &self.inner {
+            DisplayBackend::Wayland(d) => d.fd(),
+            DisplayBackend::X11(d) => d.fd(),
+        };
         self.fds.clear();
         self.fds.extend([
             watch(signals.fd.as_raw_fd()),
             watch(ipc.listener.as_raw_fd()),
-            watch(self.inner.fd()),
+            watch(display_fd),
         ]);
         self.fds.extend(policy.fds().map(watch));
         poll_fds(&mut self.fds, deadline)?;
@@ -242,9 +347,21 @@ pub fn ensure_gpu_env() -> Result<()> {
 }
 
 pub fn doctor_display() -> Result<()> {
-    let d = wayland::Display::connect()?;
-    println!("layer-shell: available, outputs={}", d.outputs.len());
-    println!("{}", d.cm_summary());
+    if is_wayland() {
+        let d = wayland::Display::connect()?;
+        println!("layer-shell: available, outputs={}", d.outputs.len());
+        println!("{}", d.cm_summary());
+    } else if is_x11() {
+        let d = x11::Display::connect()?;
+        println!(
+            "x11: available, outputs={}, randr={}, xinerama={}",
+            d.outputs.len(),
+            d.has_randr,
+            d.has_xinerama
+        );
+    } else {
+        bail!("neither WAYLAND_DISPLAY nor DISPLAY is set");
+    }
     Ok(())
 }
 
