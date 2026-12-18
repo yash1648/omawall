@@ -13,6 +13,12 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.2.5] — 2026-12-18
+
+### Fixed
+
+- **Autostart ordering and late background handoff** — `omawall.service` now orders `After=graphical-session.target` so `WAYLAND_DISPLAY` is imported before `ConditionEnvironment` runs, and the engine reacts to Hyprland `openlayer`/`closelayer` events so remembered `auto_handoff` fires even when `omarchy-background` maps after `omawall` starts
+
 ## [0.2.4] — 2026-12-18
 
 ### Fixed
@@ -109,7 +115,8 @@ First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprlan
 - No shared decoding across monitors; no deep-idle resource release
 - Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
 
-[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/yash1648/omawall/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/yash1648/omawall/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/yash1648/omawall/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/yash1648/omawall/compare/v0.2.1...v0.2.2
