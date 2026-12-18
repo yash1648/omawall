@@ -1,0 +1,16 @@
+# Copy only if no config exists. Paths must be absolute or start with ~/.
+profile = "quality"
+scaling = "fill"
+speed = 1.0
+hardware_acceleration = true
+pause_on_fullscreen = true
+pause_on_battery = false
+# wallpaper = "~/Pictures/Wallpapers/movie.mp4"
+
+# Limits only apply in balanced, ultra-saver and custom profiles.
+# max_fps = 30
+# battery_fps = 15
+
+# [monitors."eDP-1"]
+# wallpaper = "~/Pictures/Wallpapers/still.webp"
+# max_fps = 30
