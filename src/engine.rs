@@ -637,11 +637,20 @@ impl Session {
                 self.errors.clear();
                 shell(true)?;
                 s.handoff = true;
+                // Remember consent so autostart/reboots hand off on their own.
+                match config::persist_auto_handoff(true) {
+                    Ok(()) => s.config.auto_handoff = true,
+                    Err(e) => eprintln!("auto_handoff persist: {e}"),
+                }
             }
             ["restore"] => {
                 if s.handoff {
                     shell(false)?;
                     s.handoff = false;
+                    match config::persist_auto_handoff(false) {
+                        Ok(()) => s.config.auto_handoff = false,
+                        Err(e) => eprintln!("auto_handoff persist: {e}"),
+                    }
                 }
                 s.quit = true;
             }
@@ -723,6 +732,12 @@ fn signals() -> Result<std::os::fd::OwnedFd> {
         Ok(std::os::fd::OwnedFd::from_raw_fd(fd))
     }
 }
+/// Startup auto-handoff fires only with remembered consent, the stock
+/// background as sole owner, and a source configured on every output.
+fn should_auto_handoff(auto: bool, owner: Option<&str>, all_sourced: bool) -> bool {
+    auto && owner == Some("omarchy-background") && all_sourced
+}
+
 pub fn run() -> Result<()> {
     let signals = signals()?;
     let server = Server::bind()?;
@@ -733,6 +748,25 @@ pub fn run() -> Result<()> {
         handoff: false,
     };
     let mut session = Session::connect()?;
+    // Remembered consent from a previous explicit `omawall handoff`: take
+    // the desktop over automatically (e.g. autostart at login) instead of
+    // staging invisibly behind the stock background.
+    let all_sourced = !session.display.outputs.is_empty()
+        && session
+            .display
+            .outputs
+            .iter()
+            .all(|o| settings.config.source(&o.name).is_some());
+    if should_auto_handoff(
+        settings.config.auto_handoff,
+        session.owner.as_deref(),
+        all_sourced,
+    ) {
+        match shell(true) {
+            Ok(()) => settings.handoff = true,
+            Err(e) => eprintln!("auto-handoff: {e}"),
+        }
+    }
     let mut fds = Vec::with_capacity(8);
     while !settings.quit {
         let deadline = match session.update(&mut settings) {
@@ -797,6 +831,23 @@ mod tests {
             }
             a.observe_total(total);
         }
+    }
+
+    #[test]
+    fn auto_handoff_gate() {
+        assert!(should_auto_handoff(true, Some("omarchy-background"), true));
+        assert!(!should_auto_handoff(
+            false,
+            Some("omarchy-background"),
+            true
+        ));
+        assert!(!should_auto_handoff(true, None, true));
+        assert!(!should_auto_handoff(true, Some("owe-background"), true));
+        assert!(!should_auto_handoff(
+            true,
+            Some("omarchy-background"),
+            false
+        ));
     }
 
     #[test]

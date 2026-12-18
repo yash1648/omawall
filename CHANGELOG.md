@@ -17,6 +17,7 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ### Added
 
+- **Remembered handoff (`auto_handoff`)** — running `omawall handoff` now persists consent to config; on startup (including autostart at login/reboot) the engine automatically suspends Omarchy's stock background when it is the owner and every output has a source, instead of staging invisibly. `omawall restore` clears the consent. Fixes the reboot case where an autostarted engine sat behind the stock still
 - **`omawall autostart enable|disable|status`** — reboot/login autostart that works for every install method: the binary embeds `packaging/omawall.service` and installs it to `~/.config/systemd/user/` when the Arch package hasn't provided it, then enables it (skipping `--now` when an engine is already running so no second instance collides). `doctor` reports autostart state; the checkout installer now also installs the (disabled) unit template with preserve-if-modified semantics. `setup --autostart` uses the same path
 
 ### Changed

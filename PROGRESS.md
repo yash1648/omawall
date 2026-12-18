@@ -326,6 +326,12 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Remembered handoff (auto_handoff) after live wallpaper-not-visible report
+
+- Live diagnosis: after a binary update + daemon restart, the engine staged behind `omarchy-background` (`blocked_by`) so the stock still covered the submitted frames. Restore → start → handoff cycle restored visibility (proven with a solid-red test frame, then the user's source restored).
+- Root recurrence risk: autostart-at-boot would hit the same staging every reboot. Fix: `auto_handoff` config (default false); explicit `omawall handoff` persists `true`, `restore` persists `false` (atomic config write, top-level key only); engine startup auto-hands-off iff consent && owner is `omarchy-background` && every output has a source (`should_auto_handoff`, unit-tested). Unit tests for the text setter (33/35 total).
+- Live-verified on the maintainer session: deployed fixed binary, `handoff` persisted `auto_handoff = true`, daemon restart auto-handed-off with no manual command (frames advancing, wallpaper visible in screenshot).
+
 ### 2026-12-18 — Autostart on reboot for all install methods
 
 - Gap: `enable_autostart()` only enabled an already-installed unit, so one-liner/checkout installs (no unit) had no working autostart. Fix: binary embeds `packaging/omawall.service`; `ensure_user_unit()` preserves an existing user unit, prefers a system-installed one (Arch package), else writes the template to `$XDG_CONFIG_HOME/systemd/user/omawall.service`. Enable runs daemon-reload + enable, with `--now` skipped when an engine is already running (avoids single-instance collision/restart-loop; service takes over at next login).

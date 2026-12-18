@@ -8,6 +8,9 @@ hardware_acceleration = true
 # use_nvdec = false
 # Play the video's audio track through PulseAudio/PipeWire-pulse (default off).
 # audio = false
+# Remembered handoff consent: auto-suspend Omarchy's stock background at
+# startup (set automatically by `omawall handoff`, cleared by `restore`).
+# auto_handoff = false
 # Pass HDR (PQ/HLG) sources through on HDR-capable outputs; otherwise they
 # are tone-mapped to SDR. Set false to always tone-map.
 # hdr_passthrough = true
