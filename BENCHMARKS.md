@@ -171,6 +171,20 @@ Still **unverified**: physical suspend/resume, battery transitions, lock screen,
 
 No leak signature over ~17k frames. This extends (not replaces) the earlier 3-minute run; 30-minute, 1-hour and multi-hour runs remain on the backlog.
 
+## 🖥️🖥️ Shared multi-monitor decoding (2026-12-18, private Sway + AMD)
+
+Two 1080p outputs, 5 s samples (raw: [`docs/measurements/shared-decoding.txt`](docs/measurements/shared-decoding.txt)):
+
+| Configuration | CPU % (1 core) | RSS KiB | PSS KiB | heap KiB | decode engine % |
+|---|---:|---:|---:|---:|---:|
+| 1 output 1080p30 | 3.60 | 113,960 | 47,713 | 20,524 | 10.53 |
+| 2 outputs, **same** wallpaper (shared) | 4.80 | 116,572 | 50,309 | 23,084 | 10.55 |
+| 2 outputs, different wallpapers | 9.80 | 124,992 | 58,651 | 31,384 | 29.31 |
+
+- Sharing costs only the second renderer/textures (+2.6 MiB PSS over single output) and halves decode CPU vs two decoders. Decode-engine usage is identical to single-output — one decoder, proven.
+- **Independence:** with output 1 DPMS-off, its frame count froze (59→59) while the shared sibling advanced (77→123); on power-on both resumed (91 / 155). A paused/hidden member never stalls the group; the retained frame is dropped once all members presented it.
+- One `late_8ms=1` start was recorded on output 1 during the wallpaper-switch moment in the different-wallpapers case; none in shared steady state.
+
 ## ⚠️ Not yet proven
 
 - Physical suspend/resume, battery transitions, lock screen, theme-switch during handoff (handoff, fullscreen, graceful restore and SIGKILL recovery are now live-verified — see P0 above)

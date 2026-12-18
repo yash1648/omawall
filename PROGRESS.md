@@ -171,8 +171,8 @@ Live desktop operations require explicit user approval.
 - [x] Test repeated wallpaper switching. (2026-12-18: 20 rapid switches across png/gif/mp4/webp, no errors.)
 - [x] Test repeated pause/resume cycles. (2026-12-18: 10 cycles, clean.)
 - [x] Test corrupted and unsupported media. (2026-12-18: truncated/empty/random/oversized/unsupported-format inputs plus malformed IPC — 30/30 checks passed, daemon never died; see BENCHMARKS.md robustness matrix.)
-- [ ] Implement shared decoding for identical multi-monitor wallpapers.
-- [ ] Verify multi-monitor resource sharing and synchronization.
+- [x] Implement shared decoding for identical multi-monitor wallpapers. (2026-12-18: one Playback per (source, device) group; members upload the retained frame to their own renderer; retained copy dropped once all members presented the generation.)
+- [x] Verify multi-monitor resource sharing and synchronization. (2026-12-18 measured: shared CPU 4.80% vs 9.80% unshared vs 3.60% single; PSS 50,309 vs 58,651 KiB; DPMS-off member freezes while sibling advances. See BENCHMARKS.md.)
 - [ ] Verify 8K playback where hardware permits.
 - [ ] Perform comparable benchmarks against existing wallpaper engines.
 
@@ -326,6 +326,12 @@ Explicit user approval required:
 
 No additional optimization results have been measured at this checkpoint.
 
+### 2026-12-18 — Shared multi-monitor decoding
+
+- Identical video/image sources now decode once per group and fan out to each output's renderer via a retained current frame (dropped once all members presented that generation). Group clock pauses only when every member is paused; idle unload only when all members pass the timeout.
+- Measured on AMD with two 1080p outputs: shared CPU 4.80% / PSS 50,309 KiB vs different-wallpapers 9.80% / 58,651 KiB; decode engine identical to single-output. DPMS-off member freezes while its shared sibling advances; both resync on power-on. Caught and fixed a pacing bug where non-driving members skipped retained-frame presents (per-screen presented-generation tracking).
+- Edge case found by integration test: a still image consumed by output 1 left nothing for a late-joining output 2 — finished-still detection now reopens the source for members that never presented it.
+
 ### 2026-12-18 — P2 robustness matrix + 10-minute soak
 
 - Corrupted/unsupported media (truncated, empty, random, oversized-dimension, unsupported pixel format), malformed/oversized IPC, delete-while-playing with failed resume, 20 rapid switches and 10 pause/resume cycles: 30/30 checks passed, daemon never died, every failure reported in `status` and cleared by the next valid `set`.
@@ -361,6 +367,6 @@ No additional optimization results have been measured at this checkpoint.
 
 Live Omarchy handoff, restoration, fullscreen handling and crash recovery were verified on 2026-12-18. Physical suspend/wake, battery transitions, lock screen, suspended NVIDIA behavior and extended leak profiling remain unverified.
 
-HDR output, NVDEC, shared multi-monitor decoding and arbitrary shader execution are not currently implemented. Timed idle unloading is implemented (OPT-001); its PSS floor is documented in BENCHMARKS.md.
+HDR output, NVDEC and arbitrary shader execution are not currently implemented. Timed idle unloading is implemented (OPT-001) and identical wallpapers are shared-decoded across monitors; the PSS floor is documented in BENCHMARKS.md.
 
 The next development priority is measurable CPU and memory optimization while preserving original video quality and existing functionality.

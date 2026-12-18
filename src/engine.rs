@@ -9,17 +9,29 @@ use crate::{
 };
 use anyhow::{Result, bail, ensure};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::Write,
     os::fd::AsRawFd,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     rc::Rc,
     time::{Duration, Instant},
 };
 
+/// Identical video/image sources share one decoder across outputs; anything
+/// else (procedural shaders) stays per-screen.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum GroupKey {
+    Shared(String, Option<PathBuf>),
+    Own(u32, String, Option<PathBuf>),
+}
+struct Group {
+    player: Playback,
+    presented: HashMap<u32, u64>,
+}
+
 struct Screen {
-    media: Option<Playback>,
+    group: Option<GroupKey>,
     renderer: Renderer,
     window: Window,
     dimensions: (u32, u32),
@@ -29,6 +41,7 @@ struct Screen {
     paused: bool,
     paused_since: Option<Instant>,
     released: bool,
+    presented_gen: u64,
 }
 impl Drop for Screen {
     fn drop(&mut self) {
@@ -38,7 +51,7 @@ impl Drop for Screen {
 impl Screen {
     fn new(window: Window, dimensions: (u32, u32)) -> Result<Self> {
         Ok(Self {
-            media: None,
+            group: None,
             renderer: Renderer::new()?,
             window,
             dimensions,
@@ -48,20 +61,23 @@ impl Screen {
             paused: false,
             paused_since: None,
             released: false,
+            presented_gen: 0,
         })
     }
     fn reset(&mut self) {
         let _ = self.window.bind();
-        self.media = None;
+        self.group = None;
         self.error = None;
         self.count = 0;
         self.total_us = 0;
         self.paused_since = None;
         self.released = false;
+        self.presented_gen = 0;
     }
 }
 struct Session {
     screens: HashMap<u32, Screen>,
+    groups: HashMap<GroupKey, Group>,
     context: Option<Rc<Context>>,
     display: Display,
     policy: Policy,
@@ -101,6 +117,7 @@ impl Session {
         let owner = policy.background_owner()?;
         Ok(Self {
             screens: HashMap::new(),
+            groups: HashMap::new(),
             context: None,
             display: Display::connect()?,
             policy,
@@ -118,6 +135,12 @@ impl Session {
             .retain(|id, _| self.display.outputs.iter().any(|o| o.id == *id));
         self.errors
             .retain(|id, _| self.display.outputs.iter().any(|o| o.id == *id));
+        let referenced: HashSet<&GroupKey> = self
+            .screens
+            .values()
+            .filter_map(|s| s.group.as_ref())
+            .collect();
+        self.groups.retain(|k, _| referenced.contains(k));
         let mut next: Option<Instant> = None;
         for i in 0..self.display.outputs.len() {
             let o = &self.display.outputs[i];
@@ -140,7 +163,6 @@ impl Session {
                 || (c.pause_on_fullscreen && self.policy.covered(&o.name))
                 || (battery && c.pause_on_battery);
             let now = Instant::now();
-            let mut release_deadline: Option<Instant> = None;
             if let Some(screen) = self.screens.get_mut(&id) {
                 screen.paused = paused;
                 if paused {
@@ -148,29 +170,21 @@ impl Session {
                 } else {
                     screen.paused_since = None;
                 }
-                if let Some(media) = &mut screen.media {
-                    media.pause(now, paused);
-                    let idle = Duration::from_secs(c.idle_release_secs);
-                    if paused && c.idle_release_secs > 0 && !media.released {
-                        release_deadline = screen.paused_since.and_then(|t| t.checked_add(idle));
-                        if screen
-                            .paused_since
-                            .is_some_and(|t| now.duration_since(t) >= idle)
-                            && screen.window.bind().is_ok()
-                        {
-                            screen.renderer.release();
-                            media.unload();
-                            screen.released = true;
-                            // SAFETY: glibc releases free pages, never live buffers.
-                            unsafe {
-                                libc::malloc_trim(0);
-                            }
-                        }
-                    }
+                // Texture-only idle release for this screen; the shared
+                // player is unloaded by the group pass below once every
+                // member has been paused past the timeout.
+                let idle = Duration::from_secs(c.idle_release_secs);
+                if paused
+                    && c.idle_release_secs > 0
+                    && !screen.released
+                    && screen
+                        .paused_since
+                        .is_some_and(|t| now.duration_since(t) >= idle)
+                    && screen.window.bind().is_ok()
+                {
+                    screen.renderer.release();
+                    screen.released = true;
                 }
-            }
-            if let Some(t) = release_deadline {
-                next = Some(next.map_or(t, |prev| prev.min(t)));
             }
             if paused || !o.ready {
                 continue;
@@ -187,6 +201,65 @@ impl Session {
                 }
             }
         }
+        // Group pass: clock pause/rebase and idle unload are group-wide.
+        // A group unloads only when every member has been paused past the
+        // timeout; the deadline wakes ppoll exactly then (no polling).
+        let now = Instant::now();
+        let idle = Duration::from_secs(s.config.idle_release_secs);
+        let keys: Vec<GroupKey> = self.groups.keys().cloned().collect();
+        for key in keys {
+            let members: Vec<u32> = self
+                .screens
+                .iter()
+                .filter(|(_, scr)| scr.group.as_ref() == Some(&key))
+                .map(|(mid, _)| *mid)
+                .collect();
+            if members.is_empty() {
+                continue;
+            }
+            let all_paused = members
+                .iter()
+                .all(|mid| self.screens.get(mid).is_some_and(|s| s.paused));
+            let latest_paused = members
+                .iter()
+                .filter_map(|mid| self.screens.get(mid).and_then(|s| s.paused_since))
+                .max();
+            let mut deadline: Option<Instant> = None;
+            let mut unload = false;
+            if let Some(group) = self.groups.get_mut(&key) {
+                group.player.pause(now, all_paused);
+                if all_paused
+                    && s.config.idle_release_secs > 0
+                    && !group.player.released
+                    && let Some(t0) = latest_paused
+                {
+                    deadline = t0.checked_add(idle);
+                    unload = deadline.is_some_and(|d| now >= d);
+                }
+                if unload {
+                    group.presented.clear();
+                }
+            }
+            if unload {
+                // Bind a member window first: dropping a shader player
+                // (Own groups) destroys GL objects.
+                if let Some(&mid) = members.first()
+                    && let Some(scr) = self.screens.get_mut(&mid)
+                {
+                    let _ = scr.window.bind();
+                }
+                if let Some(group) = self.groups.get_mut(&key) {
+                    group.player.unload();
+                }
+                // SAFETY: glibc releases free pages, never live buffers.
+                unsafe {
+                    libc::malloc_trim(0);
+                }
+            }
+            if let Some(t) = deadline {
+                next = Some(next.map_or(t, |prev| prev.min(t)));
+            }
+        }
         self.display.flush()?;
         if s.handoff
             && (!self.errors.is_empty()
@@ -200,6 +273,7 @@ impl Session {
                 drop(screen);
                 self.display.unmap(id);
             }
+            self.groups.clear();
             self.display.flush()?;
             shell(false)?;
             s.handoff = false;
@@ -228,35 +302,60 @@ impl Session {
             };
             slot.insert(Screen::new(ctx.window(&o.surface, w, h)?, (w, h))?);
         }
+        let node_owned: Option<PathBuf> = if c.hardware_acceleration {
+            self.node.clone()
+        } else {
+            None
+        };
+        let ext = Path::new(path)
+            .extension()
+            .and_then(|x| x.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let key = if matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "mp4" | "mkv" | "webm" | "m4v"
+        ) {
+            GroupKey::Shared(path.to_string(), node_owned.clone())
+        } else {
+            GroupKey::Own(id, path.to_string(), node_owned.clone())
+        };
         let Some(screen) = self.screens.get_mut(&id) else {
             bail!("missing output")
         };
-        if screen.media.is_none() {
+        if screen.group.as_ref() != Some(&key) {
             screen.window.bind()?;
-            let node = if c.hardware_acceleration {
-                self.node.as_deref()
-            } else {
-                None
-            };
-            screen.media = Some(Playback::open(path, node)?);
+            if let std::collections::hash_map::Entry::Vacant(slot) = self.groups.entry(key.clone())
+            {
+                slot.insert(Group {
+                    player: Playback::open(path, node_owned.as_deref())?,
+                    presented: HashMap::new(),
+                });
+            }
+            screen.group = Some(key.clone());
         }
-        let Some(media) = &mut screen.media else {
-            bail!("missing source")
+        let Some(group) = self.groups.get_mut(&key) else {
+            bail!("missing source group")
         };
+        let media = &mut group.player;
         if media.released {
             screen.window.bind()?;
-            let node = if c.hardware_acceleration {
-                self.node.as_deref()
-            } else {
-                None
-            };
-            media.reload(path, node)?;
+            media.reload(path, node_owned.as_deref())?;
+            group.presented.clear();
             screen.released = false;
+        }
+        if media.finished() && (screen.count == 0 || screen.released) {
+            // Still image already presented (and dropped) for other members;
+            // this screen has no copy. Reopen once to serve it.
+            screen.window.bind()?;
+            *media = Playback::open(path, node_owned.as_deref())?;
+            group.presented.clear();
         }
         let due = media.deadline(c.speed)?;
         let advance = due.is_some_and(|t| t <= Instant::now());
         let resize = screen.dimensions != (w, h);
-        if !advance && !resize {
+        let new_generation = media.has_current() && media.generation() != screen.presented_gen;
+        if !advance && !resize && !new_generation {
             return Ok(due);
         }
         let start = Instant::now();
@@ -265,7 +364,8 @@ impl Session {
             screen.window.resize(w, h);
             screen.dimensions = (w, h)
         }
-        if let Err(e) = media.draw(&mut screen.renderer, w, h, c, advance) {
+        let mut fell_back = false;
+        if let Err(e) = media.present(&mut screen.renderer, w, h, c, advance) {
             if media.backend != "vaapi-dmabuf" || screen.count != 0 {
                 return Err(e);
             }
@@ -273,16 +373,40 @@ impl Session {
             eprintln!("{reason}");
             screen.error = Some(reason);
             *media = Playback::open(path, None)?;
-            media.draw(&mut screen.renderer, w, h, c, true)?;
+            fell_back = true;
+            media.present(&mut screen.renderer, w, h, c, true)?;
+        }
+        let frame_gen = media.generation();
+        group.presented.insert(id, frame_gen);
+        screen.presented_gen = frame_gen;
+        if advance || fell_back {
+            screen.released = false;
         }
         self.display.request_frame(id);
         screen.window.swap()?;
         screen.total_us += start.elapsed().as_micros();
         screen.count += 1;
+        let first_frame = screen.count == 1;
+        if fell_back {
+            group.presented.clear();
+            group.presented.insert(id, media.generation());
+            screen.presented_gen = media.generation();
+        }
         if advance {
             media.advance(cap, c.speed)?
         }
-        if screen.count == 1 {
+        // Release the retained CPU frame once every member presented this
+        // generation; each renderer keeps its own GPU copy meanwhile.
+        let gen_after = media.generation();
+        let all_presented = self
+            .screens
+            .iter()
+            .filter(|(_, s)| s.group.as_ref() == Some(&key))
+            .all(|(mid, _)| group.presented.get(mid) == Some(&gen_after));
+        if all_presented {
+            media.drop_current();
+        }
+        if first_frame {
             // SAFETY: glibc releases free pages, never live buffers. Only trim at source changes.
             unsafe {
                 libc::malloc_trim(0);
@@ -313,11 +437,18 @@ impl Session {
             if let Some(error) = self.errors.get(&o.id) {
                 let _ = write!(result, "error={error}");
             } else if let Some(t) = self.screens.get(&o.id)
-                && let Some(m) = &t.media
+                && let Some(key) = &t.group
+                && let Some(g) = self.groups.get(key)
             {
+                let m = &g.player;
+                let shared = self
+                    .screens
+                    .values()
+                    .filter(|s| s.group.as_ref() == Some(key))
+                    .count();
                 let _ = write!(
                     result,
-                    "{} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} {}",
+                    "{} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} {}",
                     m.backend,
                     m.size.0,
                     m.size.1,
@@ -326,7 +457,8 @@ impl Session {
                     m.skipped,
                     t.total_us / u128::from(t.count.max(1)),
                     t.paused,
-                    t.released,
+                    m.released,
+                    shared,
                     t.error.as_deref().unwrap_or("")
                 );
                 if let Some(t) = &o.timings {

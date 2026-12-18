@@ -1,0 +1,13 @@
+1 output 1080p30                   cpu=3.60% rss=113960 pss=47713 heap=20524 vram=18008 dec=10.53%
+pid=23120 profile=Quality paused=false battery=true handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=273 late_8ms=0 skipped=0 submit_us=592 paused=false released=false shared=2 presented_total=273 discarded_total=0 last_interval_us=33143
+HEADLESS-2 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=62 late_8ms=0 skipped=0 submit_us=341 paused=false released=false shared=2 presented_total=62 discarded_total=0 last_interval_us=31889
+2 outputs SAME wallpaper (shared)  cpu=4.80% rss=116572 pss=50309 heap=23084 vram=18016 dec=10.55%
+pid=23120 profile=Quality paused=false battery=true handoff=false
+HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=489 late_8ms=1 skipped=0 submit_us=563 paused=false released=false shared=1 presented_total=489 discarded_total=0 last_interval_us=33353
+HEADLESS-2 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=122 late_8ms=0 skipped=0 submit_us=471 paused=false released=false shared=1 presented_total=338 discarded_total=0 last_interval_us=16636
+2 outputs DIFFERENT wallpapers     cpu=9.80% rss=124992 pss=58651 heap=31384 vram=18060 dec=29.31%
+DPMS1 off: HEADLESS-1 frames 59->59 (expect frozen), HEADLESS-2 77->123 (expect advancing)
+['pid=23120 profile=Quality paused=false battery=true handoff=false', 'HEADLESS-1 1920x1080 power=false vaapi-dmabuf source=1920x1080 frames=59 late_8ms=0 skipped=0 submit_us=693 paused=true released=false shared=2 presented_total=704 discarded_total=0 last_interval_us=33314', 'HEADLESS-2 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=123 late_8ms=0 skipped=0 submit_us=498 paused=false released=false shared=2 presented_total=772 discarded_total=0 last_interval_us=33354']
+after power on: ['HEADLESS-1 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=91 late_8ms=0 skipped=0 submit_us=645 paused=false released=false shared=2 ', 'HEADLESS-2 1920x1080 power=true vaapi-dmabuf source=1920x1080 frames=155 late_8ms=0 skipped=0 submit_us=464 paused=false released=false shared=2 ']
+done

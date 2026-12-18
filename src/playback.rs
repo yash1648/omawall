@@ -80,11 +80,18 @@ impl Clock {
         })
     }
 }
+/// A decoded frame retained so several outputs sharing one source can each
+/// upload it to their own renderer. Dropped once every member has presented
+/// the current generation, or replaced by the next advance.
+enum Retained {
+    Video(Frame),
+    Image(Picture),
+}
 pub struct Playback {
     reader: Reader,
     pending: Option<Sample>,
-    // Keep the VA surface alive until the texture is replaced, without av_frame_clone.
-    displayed: Option<Frame>,
+    current: Option<Retained>,
+    generation: u64,
     clock: Clock,
     /// True after unload(): decoder and pending/displayed frames are dropped
     /// and position is retained in the clock until reload().
@@ -129,7 +136,8 @@ impl Playback {
         Ok(Self {
             reader,
             pending,
-            displayed: None,
+            current: None,
+            generation: 0,
             clock: Clock::default(),
             released: false,
             backend,
@@ -147,8 +155,25 @@ impl Playback {
     pub fn unload(&mut self) {
         self.reader = Reader::Still;
         self.pending = None;
-        self.displayed = None;
+        self.current = None;
         self.released = true;
+    }
+    /// Generation of the retained frame; increments on every advance.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+    pub fn has_current(&self) -> bool {
+        self.current.is_some()
+    }
+    /// True when a still image finished presenting and its retained copy was
+    /// dropped: a member that never presented it (or whose textures were
+    /// released) can no longer be served from this player and must reopen.
+    pub fn finished(&self) -> bool {
+        matches!(self.reader, Reader::Still) && self.pending.is_none() && self.current.is_none()
+    }
+    /// Release the retained frame (all members presented it, or replaced).
+    pub fn drop_current(&mut self) {
+        self.current = None;
     }
     /// Reopen the source after unload() and resume at the retained position:
     /// video seeks to the nearest keyframe at-or-before it, animations are
@@ -187,7 +212,11 @@ impl Playback {
             None => Ok(None),
         }
     }
-    pub fn draw(
+    /// Present to one output's renderer. With `advance`, consume the pending
+    /// frame into the retained slot (new generation) and upload it; without,
+    /// re-upload the retained frame if present (shared-source members joining
+    /// mid-stream, resize redraws) or just draw what the renderer holds.
+    pub fn present(
         &mut self,
         renderer: &mut Renderer,
         w: u32,
@@ -207,22 +236,28 @@ impl Playback {
                 Sample::Video(f) => {
                     let raw = f.raw();
                     self.size = (raw.width as u32, raw.height as u32);
-                    renderer.upload_video(raw)?;
-                    if raw.format == crate::av::AVPixelFormat_AV_PIX_FMT_DRM_PRIME {
-                        self.displayed = Some(f);
-                    }
+                    self.current = Some(Retained::Video(f));
                 }
                 Sample::Image(i) => {
                     self.size = (i.width, i.height);
-                    renderer.upload_image(i.width, i.height, &i.rgba)?;
                     if !i.animated {
                         self.reader = Reader::Still;
                     }
+                    self.current = Some(Retained::Image(i));
                 }
                 #[cfg(feature = "procedural")]
-                Sample::Shader(_) => self.size = (w, h),
+                Sample::Shader(_) => {
+                    self.size = (w, h);
+                    self.current = None;
+                }
             }
+            self.generation += 1;
             self.clock.last_pts = Some(pts);
+        }
+        match &self.current {
+            Some(Retained::Video(f)) => renderer.upload_video(f.raw())?,
+            Some(Retained::Image(i)) => renderer.upload_image(i.width, i.height, &i.rgba)?,
+            None => {}
         }
         #[cfg(feature = "procedural")]
         if let Reader::Shader(shader, _) = &self.reader {
