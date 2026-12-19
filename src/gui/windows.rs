@@ -427,7 +427,7 @@ unsafe extern "system" fn gui_wndproc(
                         canvas.width,
                         canvas.height,
                         canvas.pixels.as_ptr().cast(),
-                        &mut bmi,
+                        &bmi,
                         DIB_RGB_COLORS,
                         SRCCOPY,
                     );

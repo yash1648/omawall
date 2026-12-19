@@ -28,13 +28,13 @@ struct Slot {
 }
 
 impl Slot {
-    fn new() -> Box<Self> {
-        Box::new(Self {
+    fn new() -> Self {
+        Self {
             // SAFETY: WAVEHDR is POD and initialized before waveOutPrepareHeader.
             hdr: unsafe { std::mem::zeroed() },
             buf: Vec::with_capacity(SLICE_BYTES),
             in_flight: false,
-        })
+        }
     }
 
     fn retire(&mut self, hwo: HWAVEOUT, event: HANDLE, shared: &Shared) -> bool {
@@ -68,7 +68,7 @@ impl Slot {
 struct WaveDevice {
     hwo: HWAVEOUT,
     event: HANDLE,
-    slots: Vec<Box<Slot>>,
+    slots: Vec<Slot>,
     next: usize,
 }
 
@@ -155,7 +155,7 @@ impl WaveDevice {
             slot.hdr.dwBufferLength = slot.buf.len() as u32;
 
             let hdr_size = std::mem::size_of::<WAVEHDR>() as u32;
-            // SAFETY: hwo is open; slot is heap-pinned in Box and outlives waveOutWrite.
+            // SAFETY: hwo is open; slot lives in fixed-length self.slots on the heap and outlives waveOutWrite.
             let rc = unsafe { waveOutPrepareHeader(self.hwo, &mut slot.hdr, hdr_size) };
             if rc != MMSYSERR_NOERROR {
                 return false;

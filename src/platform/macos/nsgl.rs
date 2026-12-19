@@ -165,7 +165,7 @@ impl Window {
                 currentContext
             ];
             ensure!(
-                cur == (&*self.gl_ctx as *const AnyObject as *mut AnyObject),
+                std::ptr::eq(cur, &*self.gl_ctx),
                 "NSOpenGLContext makeCurrentContext failed"
             );
         }
