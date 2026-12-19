@@ -1,28 +1,109 @@
 #!/bin/sh
-# Install the latest omawall release binary from GitHub (Linux x86_64 & macOS arm64).
+# Install or uninstall the omawall release binary from GitHub (Linux x86_64 & macOS arm64).
 # Verifies SHA256SUMS before installing. Refuses to overwrite an existing
 # binary unless --force (or FORCE=1) is given.
 #
 # Usage: install-release.sh [vX.Y.Z] [--force]
+#        install-release.sh --uninstall [--purge]
 # Env:   PREFIX (default ~/.local), OMAWALL_REPO (default yash1648/omawall),
-#        OMAWALL_VERSION (default latest), FORCE (0 or 1)
+#        OMAWALL_VERSION (default latest), FORCE (0 or 1),
+#        OMAWALL_UNINSTALL (0 or 1), OMAWALL_PURGE (0 or 1)
 set -eu
 
 repo=${OMAWALL_REPO:-yash1648/omawall}
-version=${1:-${OMAWALL_VERSION:-latest}}
+version=${OMAWALL_VERSION:-latest}
+version_set=0
 force=${FORCE:-0}
-if [ "${2:-}" = "--force" ] || [ "$version" = "--force" ]; then
-    force=1
-    if [ "$version" = "--force" ]; then
-        version=${OMAWALL_VERSION:-latest}
-    fi
+uninstall=${OMAWALL_UNINSTALL:-0}
+purge=${OMAWALL_PURGE:-0}
+
+for arg in "$@"; do
+    case "$arg" in
+        --force)
+            force=1
+            ;;
+        --uninstall)
+            uninstall=1
+            ;;
+        --purge)
+            purge=1
+            ;;
+        -h|--help)
+            echo "Usage: install-release.sh [vX.Y.Z] [--force]"
+            echo "       install-release.sh --uninstall [--purge]"
+            exit 0
+            ;;
+        -*)
+            echo "error: unknown option: $arg" >&2
+            exit 2
+            ;;
+        *)
+            if [ "$version_set" = "1" ]; then
+                echo "error: unexpected argument: $arg" >&2
+                exit 2
+            fi
+            version=$arg
+            version_set=1
+            ;;
+    esac
+done
+
+if [ "$purge" = "1" ] && [ "$uninstall" != "1" ]; then
+    echo "error: --purge (or OMAWALL_PURGE=1) requires --uninstall (or OMAWALL_UNINSTALL=1)" >&2
+    exit 2
 fi
+
+os=$(uname -s)
+prefix=${PREFIX:-"$HOME/.local"}
+bin_dir="$prefix/bin"
+dest="$bin_dir/omawall"
+
+if [ "$uninstall" = "1" ]; then
+    if [ -x "$dest" ]; then
+        "$dest" autostart disable >/dev/null 2>&1 || true
+        "$dest" stop >/dev/null 2>&1 || true
+    fi
+    rm -f "$dest"
+
+    if [ "$os" = "Linux" ]; then
+        app_desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/omawall.desktop"
+        service_file="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/omawall.service"
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user disable --now omawall.service >/dev/null 2>&1 || true
+        fi
+        rm -f "$app_desktop" "$service_file"
+        config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/omawall"
+        cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/omawall"
+    elif [ "$os" = "Darwin" ]; then
+        plist="$HOME/Library/LaunchAgents/com.omawall.daemon.plist"
+        if command -v launchctl >/dev/null 2>&1; then
+            uid=$(id -u)
+            launchctl bootout "gui/$uid/com.omawall.daemon" >/dev/null 2>&1 || \
+                launchctl unload "$plist" >/dev/null 2>&1 || true
+        fi
+        rm -f "$plist"
+        config_dir="$HOME/Library/Application Support/omawall"
+        cache_dir="$HOME/Library/Caches/omawall"
+    else
+        echo "error: unsupported platform: $os" >&2
+        exit 1
+    fi
+
+    echo "Uninstalled: $dest"
+    if [ "$purge" = "1" ]; then
+        rm -rf "$config_dir" "$cache_dir"
+        echo "Purged config ($config_dir) and cache ($cache_dir)."
+    else
+        echo "Preserved user config and wallpapers (pass --purge or OMAWALL_PURGE=1 to remove config/cache)."
+    fi
+    exit 0
+fi
+
 case "$version" in
     latest|v*) ;;
     *) version="v$version" ;;
 esac
 
-os=$(uname -s)
 arch=$(uname -m)
 case "$os:$arch" in
     Linux:x86_64|Linux:amd64)
@@ -45,9 +126,6 @@ case "$os:$arch" in
         ;;
 esac
 
-prefix=${PREFIX:-"$HOME/.local"}
-bin_dir="$prefix/bin"
-dest="$bin_dir/omawall"
 if [ -e "$dest" ] && [ "$force" != "1" ]; then
     echo "error: $dest already exists (use --force or FORCE=1 to replace it)" >&2
     exit 1

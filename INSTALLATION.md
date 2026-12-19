@@ -350,19 +350,37 @@ Rebuild from source after **any system FFmpeg ABI upgrade** — bindings are gen
 
 ## 🗑️ Uninstall
 
-First disable autostart (`omawall autostart disable`, plus any Hyprland snippet or theme hook you added), then stop the engine (`omawall stop`, or `omawall restore` if handed off on Omarchy):
+### Prebuilt releases
+
+**Linux & macOS** (stops the engine, disables autostart, removes the binary, `.desktop` entry / `LaunchAgent` / `systemd --user` unit):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | sh -s -- --uninstall
+```
+
+Also supports `OMAWALL_UNINSTALL=1`. Pass `--purge` (or `OMAWALL_PURGE=1`) to also remove your config (`~/.config/omawall` or `~/Library/Application Support/omawall`) and cache (`~/.cache/omawall` or `~/Library/Caches/omawall`).
+
+**Windows (PowerShell)** (stops the engine, removes `Registry Run`, user `PATH` entry, `%LOCALAPPDATA%\Omawall\bin`, and Start Menu shortcut):
+
+```powershell
+$env:OMAWALL_UNINSTALL = "1"; irm https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install.ps1 | iex
+```
+
+Or with a local copy: `.\scripts\install.ps1 -Uninstall` (add `-Purge` or `$env:OMAWALL_PURGE = "1"` to also remove `%APPDATA%\omawall` and `%LOCALAPPDATA%\omawall`).
+
+### Other install methods
+
+First disable autostart (`omawall autostart disable`, plus any Hyprland snippet or theme hook you added) and stop the engine (`omawall stop`, or `omawall restore` if handed off on Omarchy):
 
 | Method | Removal |
 |---|---|
-| Prebuilt Linux / macOS | `rm -f ~/.local/bin/omawall` |
-| Prebuilt Windows | Remove `$env:LOCALAPPDATA\Omawall` and remove it from user `PATH` |
 | Checkout link | `packaging/uninstall.sh` (removes only the symlink if it still points at this checkout) |
 | Cargo install | `cargo uninstall omawall` |
-| Arch package | `sudo pacman -Rns omawall` |
+| Arch package | `sudo pacman -R omawall` (or `sudo pacman -Rns omawall`) |
 | Build only | `rm -rf target/` in the checkout |
 
 > [!WARNING]
-> No uninstaller deletes your config directory (`~/.config/omawall/`, `%APPDATA%\omawall\`, or `~/Library/Application Support/omawall/`) or your wallpapers. Remove it manually if you want a clean slate.
+> User config and wallpapers are preserved by default. Only `--purge` / `-Purge` deletes the config and cache directories (your wallpaper media files are never touched).
 
 ---
 
