@@ -2,7 +2,7 @@
 
 # 📈 Development Progress
 
-**Omawall `v0.2.7` · Tested pre-release · Last checkpoint `2026-12-19`**
+**Omawall `v0.3.0` · Tested pre-release · Last checkpoint `2026-12-19`**
 
 [Overview](#1-project-overview) · [Phases](#3-completed-development-phases) · [Reference Docs](#13-reference-documents) · [Release Status](#14-current-release-status)
 
@@ -13,7 +13,7 @@
 ## 1. Project overview
 
 - Project: Omawall
-- Version: v0.2.7
+- Version: v0.3.0
 - Status: Tested pre-release
 - Repository: `/home/grim/Work/omawall/`
 - Last verified checkpoint: 2026-12-19
@@ -447,14 +447,14 @@ No additional optimization results have been measured at this checkpoint.
 
 ## 14. Current release status
 
-**Tested pre-release (`v0.2.7`).**
+**Tested pre-release (`v0.3.0`).**
 
-### Recent milestones (`v0.2.5` – `v0.2.7`, 2026-12-18/19)
-- **Cross-platform architecture & backends (2026-12-19, post-`v0.2.7` integration)**: Extracted `src/platform/` (`PlatformDisplay`, `GlContext`, `GlWindow`, `Policy`, `Signals`, `Autostart`), `src/ipc/`, `src/audio/`, and portable `src/gui/app.rs`:
-  - **Linux**: Preserved Wayland/Omarchy/Hyprland (`wlr-layer-shell` + EGL/GLES 3 + VA-API DRM PRIME + PulseAudio) and added generic X11 fallback (`src/platform/linux/x11.rs`, `src/gui/x11.rs` via `dlopen` `libX11`/`libXrandr`/`libXinerama` + `EGL_PLATFORM_X11_KHR`). Verified locally (`cargo fmt --check`, `cargo clippy`, unit tests, and private Sway `tests/wayland.rs`).
-  - **Windows**: Implemented native `src/platform/windows/` (`Progman`/`WorkerW`, WGL OpenGL 3.3 Core, `MsgWaitForMultipleObjectsEx`, fullscreen/battery/power policy, `HKCU\...\Run` autostart), `src/ipc/windows.rs` (Named Pipes), `src/audio/waveout.rs` (`winmm`), and `src/gui/windows.rs` (`StretchDIBits`). Pending native compilation/runtime verification on `windows-latest` CI.
-  - **macOS**: Implemented native `src/platform/macos/` (`NSWindow` at `kCGDesktopWindowLevel - 1`, `NSOpenGLContext` Core, `CGWindowListCopyWindowInfo`/`IOPSCopyPowerSourcesInfo`/`NSWorkspace` policy, `LaunchAgent` autostart), `src/audio/coreaudio.rs` (`AudioQueue`), and `src/gui/macos.rs` (AppKit + `CGContext`). Pending native compilation/runtime verification on `macos-latest` CI.
-  - **CI**: Updated `.github/workflows/ci.yml` with `linux` (`archlinux:latest` + `libpulse` + headless Sway `tests/wayland.rs`), `windows` (`windows-latest`), and `macos` (`macos-latest`) jobs.
+### Recent milestones (`v0.2.5` – `v0.3.0`, 2026-12-18/19)
+- **`v0.3.0` (2026-12-19, Cross-platform release)**: Extracted `src/platform/` (`PlatformDisplay`, `GlContext`, `GlWindow`, `Policy`, `Signals`, `Autostart`), `src/ipc/`, `src/audio/`, and portable `src/gui/app.rs`:
+  - **Linux**: Preserved Wayland/Omarchy/Hyprland (`wlr-layer-shell` + EGL/GLES 3 + VA-API DRM PRIME + PulseAudio) and added generic X11 fallback (`src/platform/linux/x11.rs`, `src/gui/x11.rs` via `dlopen` `libX11`/`libXrandr`/`libXinerama` + `EGL_PLATFORM_X11_KHR`). Verified locally and in `archlinux:latest` CI (`cargo fmt --check`, `cargo clippy`, unit tests, and headless Sway `tests/wayland.rs`).
+  - **Windows**: Implemented native `src/platform/windows/` (`Progman`/`WorkerW`, WGL OpenGL 3.3 Core, `MsgWaitForMultipleObjectsEx`, fullscreen/battery/power policy, `HKCU\...\Run` autostart), `src/ipc/windows.rs` (Named Pipes), `src/audio/waveout.rs` (`winmm`), and `src/gui/windows.rs` (`StretchDIBits`). Verified in `windows-latest` CI (clippy, unit tests, and release builds).
+  - **macOS**: Implemented native `src/platform/macos/` (`NSWindow` at `kCGDesktopWindowLevel - 1`, `NSOpenGLContext` Core, `CGWindowListCopyWindowInfo`/`IOPSCopyPowerSourcesInfo`/`NSWorkspace` policy, `LaunchAgent` autostart), `src/audio/coreaudio.rs` (`AudioQueue`), and `src/gui/macos.rs` (AppKit + `CGContext`). Verified in `macos-latest` CI (clippy, unit tests, and release builds).
+  - **CI & Release**: Updated `.github/workflows/ci.yml` and added `.github/workflows/release.yml` for Linux, Windows, and macOS.
 - **`v0.2.5`**: Ordered `omawall.service` `After=graphical-session.target` so `WAYLAND_DISPLAY` is imported before `ConditionEnvironment` runs, and added `openlayer`/`closelayer` tracking in `policy.rs`/`engine.rs` so `auto_handoff` fires even when `omarchy-background` maps after `omawall` starts.
 - **`v0.2.6`**: Fixed `Renderer::bind()` to bind the active cached DMA-BUF EGLImage texture (`texture_for_plane()`) instead of the empty fallback texture (fixing solid-green VA-API output), and hardened engine/audio/display/playback/config edge cases.
 - **`v0.2.7`**: Added the native Rust Wayland GUI (`omawall gui`, zero new dependencies: `xdg-shell`, `wl_shm`, AA rounded cards, live search, media/folder/sort filters, custom folders, background thumbnailer, engine controls, settings editor, live telemetry), recursive wallpaper discovery (`candidates()` up to 4 levels deep), `wl_seat` capability-gated input, and `gui_maps_toplevel_in_private_sway` in `tests/wayland.rs` (42 unit tests + 10 Sway integration tests passing).

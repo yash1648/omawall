@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: >
+          pacman -Syu --noconfirm base-devel rust clang ffmpeg wayland
+          libglvnd libpulse systemd-libs pkgconf mesa libdrm
+      - name: Build release
+        run: cargo build --locked --release --all-features
+      - name: Package Linux artifacts
+        run: |
+          mkdir -p dist
+          cp target/release/omawall dist/omawall
+          tar -C dist -czf dist/omawall-linux-x86_64.tar.gz omawall
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            dist/omawall
+            dist/omawall-linux-x86_64.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install FFmpeg dev libs and configure LLVM/libclang
+        shell: pwsh
+        run: |
+          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip"
+          $zip = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg-extract" -Force
+          $root = Get-ChildItem -Path "$env:RUNNER_TEMP\ffmpeg-extract" -Directory | Select-Object -First 1
+          if (Test-Path "C:\ffmpeg") {
+            Remove-Item -Path "C:\ffmpeg" -Recurse -Force
+          }
+          Move-Item -Path $root.FullName -Destination "C:\ffmpeg" -Force
+          if (-not (Test-Path "C:\ffmpeg\include\libavcodec\avcodec.h")) {
+            throw "FFmpeg headers not found at C:\ffmpeg\include\libavcodec\avcodec.h"
+          }
+          if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) {
+            choco install llvm -y --no-progress
+          }
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "FFMPEG_DIR=C:\ffmpeg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BINDGEN_EXTRA_CLANG_ARGS=-IC:/ffmpeg/include" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RUSTFLAGS=-L native=C:\ffmpeg\lib" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "C:\ffmpeg\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Build release
+        run: cargo build --locked --release --all-features
+      - name: Package Windows artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/win-stage | Out-Null
+          Copy-Item target/release/omawall.exe dist/win-stage/
+          Copy-Item C:\ffmpeg\bin\*.dll dist/win-stage/
+          Compress-Archive -Path dist/win-stage/* -DestinationPath dist/omawall-windows-x86_64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/omawall-windows-x86_64.zip
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install FFmpeg and pkgconf
+        run: |
+          brew install ffmpeg pkgconf
+          FFMPEG_PREFIX="$(brew --prefix ffmpeg)"
+          echo "BINDGEN_EXTRA_CLANG_ARGS=-I${FFMPEG_PREFIX}/include" >> "$GITHUB_ENV"
+          echo "RUSTFLAGS=-L native=${FFMPEG_PREFIX}/lib" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=${FFMPEG_PREFIX}/lib/pkgconfig" >> "$GITHUB_ENV"
+      - name: Build release
+        run: cargo build --locked --release --all-features
+      - name: Package macOS artifact
+        run: |
+          mkdir -p dist
+          tar -C target/release -czf dist/omawall-macos-arm64.tar.gz omawall
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/omawall-macos-arm64.tar.gz
+
+  publish:
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        run: |
+          cd release-assets
+          sha256sum omawall omawall-linux-x86_64.tar.gz omawall-windows-x86_64.zip omawall-macos-arm64.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Omawall ${GITHUB_REF_NAME}" \
+            --generate-notes \
+            release-assets/omawall \
+            release-assets/omawall-linux-x86_64.tar.gz \
+            release-assets/omawall-windows-x86_64.zip \
+            release-assets/omawall-macos-arm64.tar.gz \
+            release-assets/SHA256SUMS

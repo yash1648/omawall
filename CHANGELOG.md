@@ -13,6 +13,21 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-19
+
+### Added
+
+- **Cross-platform platform abstraction (`src/platform/`, `src/ipc/`, `src/audio/`, `src/gui/`)**:
+  - **Linux X11 fallback** (`src/platform/linux/x11.rs`, `src/gui/x11.rs`) via `dlopen` (`libX11`, `libXrandr`, `libXinerama`, `EGL_PLATFORM_X11_KHR`), alongside the existing Wayland/Omarchy/Hyprland backend
+  - **Windows backend** (`src/platform/windows/`, `src/ipc/windows.rs`, `src/audio/waveout.rs`, `src/gui/windows.rs`): Win32 `Progman`/`WorkerW`, WGL OpenGL 3.3 Core, Named Pipes IPC, `winmm` waveOut audio, `StretchDIBits` GUI, and `HKCU\...\Run` autostart
+  - **macOS backend** (`src/platform/macos/`, `src/audio/coreaudio.rs`, `src/gui/macos.rs`): AppKit `NSWindow` at desktop level, `NSOpenGLContext` OpenGL 3.3 Core, Unix socket IPC, CoreAudio `AudioQueue`, Cocoa GUI, and `LaunchAgent` autostart
+- **OpenGL 3.3 Core shader adaptation** (`src/render.rs`, `src/procedural.rs`, `shaders/`) alongside GLES 3.0
+- **Cross-platform CI & release workflows** (`.github/workflows/ci.yml`, `.github/workflows/release.yml`) verified on `archlinux:latest`, `windows-latest`, and `macos-latest`
+
+### Fixed
+
+- **Portability & CI hardening**: gated Linux/Unix-only APIs (`tests/wayland.rs`, `src/metrics.rs`, `src/images.rs`, `src/procedural.rs`, `src/decoder.rs`), resolved `windows-sys` feature/alignment/clippy issues, resolved `objc2` `DefinedClass`/`Context` issues on macOS, and supported non-systemd container environments in `autostart_enable_writes_unit_and_preserves_existing`
+
 ## [0.2.7] — 2026-12-19
 
 ### Added

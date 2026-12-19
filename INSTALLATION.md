@@ -30,9 +30,9 @@
 | Kind | Requirement |
 |---|---|
 | Linux OS & DE | Arch Linux x86-64 · tested on Omarchy 4.6.1-1 (Hyprland `wlr-layer-shell`, generic Wayland, or X11 fallback via `libX11`/`libEGL`) |
-| Windows OS | Windows 10/11 (Win32 `WorkerW` + WGL OpenGL 3.3 Core; pending `windows-latest` CI verification) |
-| macOS | macOS (AppKit `NSWindow` + `NSOpenGLContext`; pending `macos-latest` CI verification) |
-| Rust | Current stable ≥ 1.85 (edition 2024); 1.100.1 used for `v0.2.7` |
+| Windows OS | Windows 10/11 (Win32 `WorkerW` + WGL OpenGL 3.3 Core; CI-verified on `windows-latest`) |
+| macOS | macOS (AppKit `NSWindow` + `NSOpenGLContext`; CI-verified on `macos-latest`) |
+| Rust | Current stable ≥ 1.85 (edition 2024); 1.100.1 used for `v0.3.0` |
 | Build tools | Linux: `base-devel`, `clang` **with libclang resource headers**, `pkgconf`, `cargo` · Windows: MSVC or GNU Rust + LLVM (`LIBCLANG_PATH`) · macOS: Xcode Command Line Tools + `pkgconf` |
 | Libraries | Linux: FFmpeg (`ffmpeg`), `wayland`, `libglvnd`, `systemd-libs`, `gcc-libs`, `libpulse` (opt-in audio) · Windows/macOS: FFmpeg dev headers & libraries |
 | GPU | Linux: GLES 3 capable Wayland/X11 EGL driver (AMD VA-API / Mesa recommended) · Windows/macOS: OpenGL 3.3 Core |
@@ -108,7 +108,7 @@ cargo build --release --locked
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash
-# specific version: … | bash -s -- v0.2.7     · replace existing binary: … | bash -s -- latest --force
+# specific version: … | bash -s -- v0.3.0     · replace existing binary: … | bash -s -- latest --force
 ```
 
 Downloads the `omawall` binary and its `SHA256SUMS` from GitHub Releases, verifies the checksum, and installs to `~/.local/bin/omawall` (`PREFIX` overrides the prefix). Refuses to overwrite an existing binary unless `--force`/`FORCE=1` is given. Then run **`omawall gui`** or **`omawall setup`** for first-run configuration.
@@ -124,7 +124,7 @@ Run these **inside your graphical session** — `doctor` must connect to your Wa
 
 ```sh
 which omawall                               # confirm you got the binary you expect
-omawall version                             # omawall 0.2.7
+omawall version                             # omawall 0.3.0
 omawall doctor                              # config path, AMD node, outputs, background owner
 ```
 

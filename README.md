@@ -27,7 +27,7 @@
 ---
 
 > [!IMPORTANT]
-> **Status: tested pre-release (`v0.2.7`), not a production certification.** Linux (Wayland/Omarchy/Hyprland + X11 fallback) is verified locally on Linux; native Windows and macOS backends are implemented and pending native runner verification on `windows-latest` and `macos-latest` CI. Live Omarchy handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session. Physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K playback and multi-hour runs are maintainer-tested working on a live session (user-reported, no raw dump archived — see [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18)). See [Known limitations](#%EF%B8%8F-status--known-limitations).
+> **Status: tested pre-release (`v0.3.0`), not a production certification.** Linux (Wayland/Omarchy/Hyprland + X11 fallback), Windows (`windows-latest`), and macOS (`macos-latest`) compile, pass clippy/unit tests, and build release binaries in CI (Linux also passes headless Sway integration tests). Live Omarchy handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session. Physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K playback and multi-hour runs are maintainer-tested working on a live session (user-reported, no raw dump archived — see [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18)). See [Known limitations](#%EF%B8%8F-status--known-limitations).
 
 ## ✨ Why Omawall?
 
