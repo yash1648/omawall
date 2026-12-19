@@ -3,7 +3,7 @@ pub mod display;
 pub mod nsgl;
 pub mod policy;
 
-pub use super::{HdrKind, OutputInfo, OutputTimings, WakeEvents};
+pub use super::{HdrKind, OutputInfo, WakeEvents};
 use anyhow::{Result, bail};
 use std::{
     env,

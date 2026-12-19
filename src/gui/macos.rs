@@ -5,7 +5,7 @@ use super::{
     thumb::ThumbLoader,
 };
 use anyhow::{Context, Result};
-use objc2::{AnyThread, define_class, msg_send, rc::Retained};
+use objc2::{DefinedClass, define_class, msg_send, rc::Retained};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEventMask, NSEventType,
     NSGraphicsContext, NSScreen, NSView, NSWindow, NSWindowStyleMask,

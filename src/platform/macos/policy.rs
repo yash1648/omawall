@@ -1,4 +1,6 @@
-use objc2::{AnyThread, define_class, msg_send, rc::Retained, runtime::NSObject, sel};
+use objc2::{
+    AnyThread, DefinedClass, define_class, msg_send, rc::Retained, runtime::NSObject, sel,
+};
 use objc2_app_kit::{NSScreen, NSWorkspace};
 use objc2_foundation::{MainThreadMarker, NSNotification, NSNotificationCenter, NSRect, ns_string};
 use std::{

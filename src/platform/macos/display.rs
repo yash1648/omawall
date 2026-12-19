@@ -4,7 +4,7 @@ use super::{
 };
 use crate::ipc::Server;
 use anyhow::{Context, Result, anyhow, ensure};
-use objc2::{AnyThread, msg_send, rc::Retained};
+use objc2::{msg_send, rc::Retained};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSEventMask, NSScreen,
     NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
