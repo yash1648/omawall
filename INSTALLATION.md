@@ -2,9 +2,9 @@
 
 # 📦 Installing Omawall (`v0.3.0`)
 
-**Prebuilt releases or source builds for Linux, Windows, and macOS. None of the installers enable services, start the engine, or touch your desktop configuration.**
+**One-command installers, manual binaries, or source builds for Linux, Windows, and macOS. None of the installers enable services, start the engine, or touch your desktop configuration.**
 
-[Prebuilt Releases](#-prebuilt-releases-v030) · [Building from Source](#-building-from-source) · [Post-Install & First Run](#-post-install--first-run) · [Autostart](#-autostart-optional) · [Update](#-update) · [Uninstall](#-uninstall) · [Troubleshooting](#-troubleshooting)
+[Quick Install](#-quick-install-recommended) · [Other Install Methods](#-other-install-methods) · [Post-Install & First Run](#-post-install--first-run) · [Autostart](#-autostart-optional) · [Update](#-update) · [Uninstall](#-uninstall) · [Troubleshooting](#-troubleshooting)
 
 </div>
 
@@ -15,7 +15,37 @@
 
 ---
 
-## 📦 Prebuilt Releases (`v0.3.0`)
+## ⚡ Quick Install (Recommended)
+
+### Linux & macOS
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | sh
+```
+
+Automatically downloads the latest release, verifies `SHA256SUMS`, and installs to `~/.local/bin/omawall`. On **Linux** (`x86_64`), it also writes a `.desktop` launcher (`~/.local/share/applications/omawall.desktop`). On **macOS** (`arm64`), it strips the Gatekeeper quarantine attribute and installs Homebrew FFmpeg if missing.
+
+### Windows (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install.ps1 | iex
+```
+
+Automatically downloads the latest release, verifies `SHA256SUMS`, extracts `omawall.exe` with bundled FFmpeg DLLs to `%LOCALAPPDATA%\Omawall\bin`, adds it to your User `PATH`, and creates a Start Menu shortcut.
+
+### First run
+
+```sh
+omawall gui
+omawall autostart enable
+```
+
+---
+
+## 📦 Other Install Methods
+
+<details>
+<summary><b>Manual Binary Download</b> (<code>v0.3.0</code> tarballs/zip + <code>SHA256SUMS</code>)</summary>
 
 Release artifacts are published on [GitHub Releases (`v0.3.0`)](https://github.com/yash1648/omawall/releases/tag/v0.3.0):
 
@@ -27,18 +57,7 @@ Release artifacts are published on [GitHub Releases (`v0.3.0`)](https://github.c
 | `omawall-macos-arm64.tar.gz` | macOS (`arm64`) | Tarball containing `omawall` |
 | `SHA256SUMS` | All | SHA-256 checksums for all release assets |
 
-### Linux (`x86_64`)
-
-**Option 1 — Release installer script** (downloads `omawall` + `SHA256SUMS`, verifies checksum, installs to `~/.local/bin/omawall`):
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash -s -- v0.3.0
-# or latest release:
-curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash
-# overwrite existing binary: … | bash -s -- v0.3.0 --force
-```
-
-**Option 2 — Manual tarball + `sha256sum` verification**:
+#### Linux (`x86_64`)
 
 ```sh
 curl -fLO https://github.com/yash1648/omawall/releases/download/v0.3.0/omawall-linux-x86_64.tar.gz
@@ -50,9 +69,9 @@ install -Dm755 omawall ~/.local/bin/omawall
 
 Ensure `~/.local/bin` is on your `PATH`, and make sure runtime libraries (`ffmpeg`, `wayland`, `libglvnd`, `mesa`, `systemd-libs`, and optionally `libpulse` for audio) are installed.
 
-### Windows (`x86_64`)
+#### Windows (`x86_64`)
 
-The Windows release archive bundles `omawall.exe` together with the required FFmpeg DLLs. Keep `omawall.exe` and the `.dll` files in the same directory.
+Keep `omawall.exe` and the bundled `.dll` files in the same directory:
 
 ```powershell
 # 1. Download archive and checksums
@@ -68,7 +87,7 @@ if ($actual -ne $expected) { throw "SHA256 mismatch: expected $expected, got $ac
 "SHA256 OK: $actual"
 
 # 3. Extract omawall.exe + bundled FFmpeg DLLs
-$dest = "$env:LOCALAPPDATA\Omawall"
+$dest = "$env:LOCALAPPDATA\Omawall\bin"
 Expand-Archive -Path .\omawall-windows-x86_64.zip -DestinationPath $dest -Force
 
 # 4. Add to user PATH (open a new terminal afterward)
@@ -78,7 +97,7 @@ if ($userPath -notlike "*$dest*") {
 }
 ```
 
-### macOS (`arm64`)
+#### macOS (`arm64`)
 
 The macOS binary links against Homebrew FFmpeg at runtime (`brew install ffmpeg`) and is currently unsigned, so remove the Gatekeeper quarantine attribute after extracting:
 
@@ -102,16 +121,32 @@ install -m 755 ./omawall ~/.local/bin/omawall
 
 Ensure `~/.local/bin` is on your `PATH` (for example in `~/.zshrc`: `export PATH="$HOME/.local/bin:$PATH"`).
 
----
+</details>
 
-## 🛠️ Building from Source
+<details>
+<summary><b>Arch Linux / Omarchy (<code>packaging/</code>)</b></summary>
+
+For system-wide `pacman`-managed installation (`/usr/bin/omawall`) or reversible symlinked checkout installs, see [packaging/README.md](packaging/README.md):
+
+```sh
+# System-wide Arch package
+cd packaging && makepkg -si
+
+# Reversible per-user symlink to a local release build (~/.local/bin/omawall)
+cargo build --release --locked && packaging/install.sh
+```
+
+</details>
+
+<details>
+<summary><b>Building from Source</b> (Linux, Windows, macOS)</summary>
 
 Requires current stable Rust (edition 2024, ≥ 1.85; `v0.3.0` built with 1.100.1).
 
 > [!NOTE]
 > `bindgen` runs at build time and must find Clang's `stddef.h`. If the build fails with `fatal error: 'stddef.h' file not found`, your `clang` / LLVM installation is incomplete — fix `clang` or `LIBCLANG_PATH`, never hand-edit generated FFmpeg bindings.
 
-### Linux
+#### Linux
 
 **1. Install build & runtime dependencies:**
 
@@ -147,7 +182,7 @@ sudo dnf install -y \
 
 Add `--features procedural` (or `--all-features`) to enable optional GPU shader effects. With `packaging/install.sh`, rebuilding updates the target of the `~/.local/bin/omawall` symlink automatically (`PREFIX=/opt/omawall packaging/install.sh` for a custom prefix).
 
-### Windows
+#### Windows
 
 Install Rust (`rustup`), LLVM (`libclang`), and BtbN shared FFmpeg dev libraries, then build:
 
@@ -178,7 +213,7 @@ cargo build --release --locked
 
 When copying `target\release\omawall.exe` elsewhere, also copy `C:\ffmpeg\bin\*.dll` alongside it or keep `C:\ffmpeg\bin` on `PATH`.
 
-### macOS
+#### macOS
 
 Install Xcode Command Line Tools, Homebrew FFmpeg, and `pkgconf`, then build:
 
@@ -197,6 +232,8 @@ export PKG_CONFIG_PATH="${FFMPEG_PREFIX}/lib/pkgconfig"
 cargo build --release --locked
 install -m 755 target/release/omawall ~/.local/bin/omawall
 ```
+
+</details>
 
 ---
 
@@ -301,8 +338,8 @@ The hook sends `omawall theme` to a running engine whenever Omarchy switches the
 
 | Method | Update steps |
 |---|---|
-| Prebuilt Linux (`install-release.sh`) | `curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh \| bash -s -- latest --force` |
-| Prebuilt Windows / macOS | Download the new release archive, verify `SHA256SUMS`, and replace the installed files |
+| Prebuilt Linux / macOS (`install-release.sh`) | `curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh \| sh -s -- latest --force` |
+| Prebuilt Windows (`install.ps1`) | `irm https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install.ps1 \| iex` (re-run to overwrite with latest) |
 | Checkout link | `git pull && cargo build --release --locked` — the symlink picks it up instantly |
 | Cargo install | `cargo install --path . --locked --force` |
 | Arch package | `git pull && cd packaging && makepkg -si` |
@@ -336,7 +373,7 @@ First disable autostart (`omawall autostart disable`, plus any Hyprland snippet 
 | `doctor` can't connect to Wayland | Run inside the graphical session; check `WAYLAND_DISPLAY`, private (`0700`) `XDG_RUNTIME_DIR`, and `HYPRLAND_INSTANCE_SIGNATURE` |
 | `blocked_by=omarchy-background` | Stock shell owns the background — stage media with `omawall set`, then run `omawall handoff` |
 | Video plays but `status` says `software` unexpectedly | Check `vainfo --display drm --device /dev/dri/renderD…`, EGL import errors in `omawall run` stderr, and source pixel format |
-| Build fails: `stddef.h not found` | Incomplete `clang` / LLVM install — see the note under [Building from Source](#-building-from-source) |
+| Build fails: `stddef.h not found` | Incomplete `clang` / LLVM install — see the note under **Building from Source** in [Other Install Methods](#-other-install-methods) |
 | Windows: `omawall.exe` fails to start (missing DLL) | Keep `omawall.exe` in the same folder as the bundled FFmpeg `.dll` files from `omawall-windows-x86_64.zip` |
 | macOS: Gatekeeper blocks `omawall` | Run `xattr -d com.apple.quarantine /path/to/omawall` and ensure `brew install ffmpeg` is installed |
 | `omawall` runs but nothing renders | Check `omawall status` for `error=…`; a failed output stays stopped until the next `set`/`reload` |

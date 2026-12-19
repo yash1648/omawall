@@ -58,19 +58,28 @@
 
 ## 🚀 Quick start
 
+**1. Install** *(prebuilt release with SHA256 verification; see [INSTALLATION.md](INSTALLATION.md) for manual binaries, Arch `packaging/`, and building from source)*:
+
 ```sh
-# 1 — install prebuilt release or build from source (Linux, Windows, macOS — see INSTALLATION.md)
-# Linux quick install:
-curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash
-# …or from source:
-cargo build --release --locked && packaging/install.sh
+# Linux & macOS
+curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | sh
+```
 
-# 2 — launch the native GUI (or run `omawall setup` for guided CLI setup)
-omawall gui
-# …or guided CLI first run:
-omawall setup
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install.ps1 | iex
+```
 
-# 3 — verify + observe
+**2. Launch & enable autostart:**
+
+```sh
+omawall gui                 # visual browser & settings (or `omawall setup` for CLI)
+omawall autostart enable    # optional: start automatically on login
+```
+
+**3. Verify + observe:**
+
+```sh
 omawall doctor
 omawall status
 omawall benchmark 10        # live CPU / memory / GPU sample of the running daemon
