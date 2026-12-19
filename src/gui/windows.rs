@@ -397,7 +397,7 @@ unsafe extern "system" fn gui_wndproc(
             let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
             if !hdc.is_null() {
                 let canvas = state.app.canvas();
-                let mut bmi = BITMAPINFO {
+                let bmi = BITMAPINFO {
                     bmiHeader: BITMAPINFOHEADER {
                         biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
                         biWidth: canvas.width,
