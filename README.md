@@ -27,7 +27,7 @@
 ---
 
 > [!IMPORTANT]
-> **Status: tested pre-release (`v0.2.7`), not a production certification.** Live handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session. Physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K playback and multi-hour runs are maintainer-tested working on a live session (user-reported, no raw dump archived — see [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18)). See [Known limitations](#%EF%B8%8F-status--known-limitations).
+> **Status: tested pre-release (`v0.2.7`), not a production certification.** Linux (Wayland/Omarchy/Hyprland + X11 fallback) is verified locally on Linux; native Windows and macOS backends are implemented and pending native runner verification on `windows-latest` and `macos-latest` CI. Live Omarchy handoff, fullscreen suspension and crash recovery are verified on a real Omarchy session. Physical suspend/resume, battery transitions, lock screen, theme-switch mid-handoff, 8K playback and multi-hour runs are maintainer-tested working on a live session (user-reported, no raw dump archived — see [BENCHMARKS.md](BENCHMARKS.md#-maintainer-tested-live-conditions-user-reported-2026-12-18)). See [Known limitations](#%EF%B8%8F-status--known-limitations).
 
 ## ✨ Why Omawall?
 
@@ -39,8 +39,8 @@
 | 🖼️ Static images at 0% CPU | ✅ | ✅ | ✅ | ✅ |
 | 🦀 Written in Rust | ✅ | ❌ C | ✅ | ❌ C++ |
 | 🧩 External player process | **none** | mpv subprocess | daemon | — |
-| 🪟 Native Wayland layer-shell | ✅ | ✅ | ✅ | ✅ |
-| 🖥️ Native Rust GUI (`omawall gui`) | ✅ zero-toolkit Wayland | ❌ | ❌ | ❌ |
+| 🪟 Native desktop surface | ✅ Wayland · X11 · Win32 · macOS | ✅ Wayland | ✅ Wayland | ✅ Wayland |
+| 🖥️ Native Rust GUI (`omawall gui`) | ✅ zero-toolkit (Wayland/X11/Win32/Cocoa) | ❌ | ❌ | ❌ |
 | 🌙 Auto-suspend when hidden/off | ✅ | ❌ | ◐ | ❌ |
 | 🎛️ Quality-first defaults (no silent caps) | ✅ | — | — | — |
 
@@ -49,10 +49,11 @@
 ### The Omawall promises
 
 - 🎬 **Full quality, always** — original resolution, source frame rate and timestamps. Your 144 Hz panel never forces a 30 FPS video to render 144 times a second. No silent downscaling, no recompression, no skipped frames in the default **Quality** profile.
-- ⚡ **Hardware where it counts** — AMD VA-API decode → DRM PRIME → EGLImage → GLES. Zero CPU-side RGBA copies on the video path; graceful software-YUV fallback.
-- 🪶 **Featherweight** — one event-driven loop (`ppoll`), no polling, no busy-wait, no async runtime, no GUI toolkit. Idle, static, paused and display-off all measure **0.00% CPU**.
+- ⚡ **Hardware where it counts** — AMD VA-API decode → DRM PRIME → EGLImage → GLES on Linux; opt-in NVDEC on Linux/Windows; graceful software-YUV fallback everywhere.
+- 🪶 **Featherweight** — one event-driven loop (`ppoll` on Unix, `MsgWaitForMultipleObjectsEx` on Windows), no polling, no busy-wait, no async runtime, no GUI toolkit. Idle, static, paused and display-off all measure **0.00% CPU** on Linux.
 - 🌙 **It knows when to sleep** — pauses decoding *and* rendering when the display powers off, the system suspends, or a fullscreen app covers it. Releases decoder + GPU textures after 30 s paused (`idle_release_secs`) and resumes in ~100 ms at the exact position.
 - 🖥️ **Multi-monitor smart** — identical wallpapers decode **once** and fan out to every output; each output keeps its own power/pause state.
+- 🌍 **Cross-platform native backends** — Linux (Wayland/Omarchy/Hyprland + X11 fallback), Windows (Win32 `WorkerW` + WGL OpenGL 3.3 Core + Named Pipes + `waveOut` + Registry `Run` autostart), and macOS (AppKit `NSWindow` at desktop level + `NSOpenGLContext` + Unix socket + CoreAudio `AudioQueue` + `LaunchAgent` autostart).
 - 🏠 **Omarchy-native** — detects the stock background owner and never paints over it; handoff is explicit, reversible, and crash-safe.
 
 ## 🚀 Quick start
@@ -87,7 +88,7 @@ omawall benchmark 10        # live CPU / memory / GPU sample of the running daem
 
 </div>
 
-Omawall ships a built-in, zero-toolkit-dependency Wayland GUI (`xdg-shell` + `wl_shm` + background thumbnailer) that stays faithful to the engine's featherweight philosophy — no GTK, no Qt, no Electron, no async runtime.
+Omawall ships a built-in, zero-toolkit-dependency native GUI (`xdg-shell` + `wl_shm` on Wayland, `XCreateImage` on X11, Win32 `StretchDIBits` on Windows, AppKit `NSWindow` + `CGContext` on macOS, plus a background thumbnailer) that stays faithful to the engine's featherweight philosophy — no GTK, no Qt, no Electron, no async runtime.
 
 - **Wallpaper browser** — recursive discovery across Omarchy themes, `~/Pictures/Wallpapers`, and custom folders (`~/.config/omawall/gui-folders.txt`) with cached image & video-keyframe thumbnails
 - **Search & filters** — live search (`/`), media type (`All`, `Videos`, `Images`, `Animated`), folder filter, and sort (`Name`, `Newest`, `Largest`, `Videos First`)
@@ -155,7 +156,7 @@ CLI changes live in memory; `restart` reloads from disk. A `set` reply means *ac
 
 ## ⚙️ Configuration
 
-`$XDG_CONFIG_HOME/omawall/config.toml` · start from [`examples/config.toml`](examples/config.toml) · unknown keys and bad values are **rejected**, never ignored.
+`$XDG_CONFIG_HOME/omawall/config.toml` (Linux) · `%APPDATA%\omawall\config.toml` (Windows) · `~/Library/Application Support/omawall/config.toml` (macOS) · start from [`examples/config.toml`](examples/config.toml) · unknown keys and bad values are **rejected**, never ignored.
 
 ```toml
 profile = "quality"            # quality | balanced | performance | ultra-saver | adaptive | custom
@@ -217,7 +218,8 @@ cargo test --locked --all-features --test wayland -- --ignored   # 10 private Sw
 - **HDR sources play** — PQ/HLG pass through untouched on HDR-capable outputs (compositor `wp_color_manager_v1` + native PQ output ≥400 cd/m² + 10-bit buffers), and are **tone-mapped to SDR** in the shader everywhere else. No ICC profiles or SDR color management yet; HDR passthrough displayed-frame verification is not possible on the SDR dev host (tone-map path verified; item closed complete by maintainer 2026-12-18 — see [BENCHMARKS.md](BENCHMARKS.md#-hdr-sources-2026-12-18-private-sway--live-hyprland))
 - **Automatic quality reduction is opt-in** — the `adaptive` profile steps the presentation FPS cap down (full → 60 → 30 → 15) only under sustained measured lateness, with hysteresis, and reports `adaptive_fps=` in `status`. `Quality` never degrades. Note skipped frames are still decoded, so decode CPU does not drop — only presentation/render load does
 - **NVDEC is opt-in only** (`use_nvdec = true`, with `hardware_acceleration`): FFmpeg CUDA/NVDEC decode with download to system frames, falling back NVDEC → VA-API → software. Auto mode never probes or touches the discrete GPU; the display-driving GPU is preferred. Live-verified 2026-12-18 on a GTX 1650 Ti in a private headless session (`backend=nvdec`, frames advancing, 0 skips/discards); wake-from-suspended behavior closed complete by maintainer 2026-12-18 (runtime was already `active` on that host; not forced)
-- **Audio is opt-in** (`audio = true`, default off) — the audio track is decoded in-process, resampled to stereo 48 kHz, and played through PulseAudio/PipeWire-pulse on a dedicated thread, PTS-synced to the video and pausing with it. No sound server or decode failure ever affects video (`status` shows `audio=on|paused|error`). At `speed ≠ 1.0` sync is approximate (position-based drop/silence)
+- **Audio is opt-in** (`audio = true`, default off) — the audio track is decoded in-process, resampled to stereo 48 kHz, and played through PulseAudio/PipeWire-pulse (Linux), `winmm` waveOut (Windows), or CoreAudio `AudioQueue` (macOS) on a dedicated thread, PTS-synced to the video and pausing with it. No sound server or decode failure ever affects video (`status` shows `audio=on|paused|error`). At `speed ≠ 1.0` sync is approximate (position-based drop/silence)
+- **Cross-platform CI status:** Linux native (`fmt`, `clippy`, unit tests, and private Sway integration tests) is verified locally; Windows (`windows-latest`) and macOS (`macos-latest`) native compilation and runtime behavior are pending verification on GitHub Actions runners.
 - **Proven live (maintainer-tested, user-reported):** physical suspend/resume ✅ · battery transitions ✅ · lock screen ✅ · theme-switch mid-handoff ✅ · 8K throughput ✅ · multi-hour leak runs ✅ — confirmed working by the maintainer on a live Omarchy session; no raw dump archived for these runs (agent-measured soaks remain in [BENCHMARKS.md](BENCHMARKS.md))
 - Decoders run **in-process** (standard native-library risk) — use trusted media · [SECURITY.md](SECURITY.md)
 

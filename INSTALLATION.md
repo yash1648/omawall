@@ -29,17 +29,35 @@
 
 | Kind | Requirement |
 |---|---|
-| OS | Arch Linux x86-64 · tested on Omarchy 4.6.1-1 |
-| Compositor | Hyprland 0.57 (Wayland, `wlr-layer-shell`) |
-| Rust | Current stable ≥ 1.85 (edition 2024); 1.100.1 used for `v0.1.0` |
-| Build tools | `base-devel`, `clang` **with libclang resource headers**, `pkgconf`, `cargo` |
-| Libraries | FFmpeg 9 (`ffmpeg`), `wayland`, `libglvnd`, `systemd-libs`, `gcc-libs`, `libpulse` (opt-in audio) |
-| GPU | GLES 3 capable Wayland driver. AMD VA-API driver for hardware decode; Mesa recommended |
+| Linux OS & DE | Arch Linux x86-64 · tested on Omarchy 4.6.1-1 (Hyprland `wlr-layer-shell`, generic Wayland, or X11 fallback via `libX11`/`libEGL`) |
+| Windows OS | Windows 10/11 (Win32 `WorkerW` + WGL OpenGL 3.3 Core; pending `windows-latest` CI verification) |
+| macOS | macOS (AppKit `NSWindow` + `NSOpenGLContext`; pending `macos-latest` CI verification) |
+| Rust | Current stable ≥ 1.85 (edition 2024); 1.100.1 used for `v0.2.7` |
+| Build tools | Linux: `base-devel`, `clang` **with libclang resource headers**, `pkgconf`, `cargo` · Windows: MSVC or GNU Rust + LLVM (`LIBCLANG_PATH`) · macOS: Xcode Command Line Tools + `pkgconf` |
+| Libraries | Linux: FFmpeg (`ffmpeg`), `wayland`, `libglvnd`, `systemd-libs`, `gcc-libs`, `libpulse` (opt-in audio) · Windows/macOS: FFmpeg dev headers & libraries |
+| GPU | Linux: GLES 3 capable Wayland/X11 EGL driver (AMD VA-API / Mesa recommended) · Windows/macOS: OpenGL 3.3 Core |
 | Optional | `libva-utils` (decode diagnostics), `grim` (screenshot checks in tests) |
 
 ```sh
 # Arch / Omarchy — build dependencies
 sudo pacman -S --needed base-devel clang pkgconf rust ffmpeg wayland libglvnd systemd-libs mesa libpulse libva-utils
+```
+
+```powershell
+# Windows (PowerShell) — LLVM + FFmpeg dev libs (include/, lib/, bin/ on PATH)
+$env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+$env:BINDGEN_EXTRA_CLANG_ARGS = "-IC:\ffmpeg\include"
+$env:RUSTFLAGS = "-L native=C:\ffmpeg\lib"
+cargo build --release --locked
+```
+
+```sh
+# macOS — Homebrew FFmpeg + pkgconf
+brew install ffmpeg pkgconf
+FFMPEG_PREFIX="$(brew --prefix ffmpeg)"
+BINDGEN_EXTRA_CLANG_ARGS="-I${FFMPEG_PREFIX}/include" \
+  RUSTFLAGS="-L native=${FFMPEG_PREFIX}/lib" \
+  cargo build --release --locked
 ```
 
 > [!NOTE]
@@ -144,7 +162,7 @@ And **never stack engines**: an active OWE video layer (`owe-background`) also b
 
 ## ⚙️ Autostart *(optional)*
 
-Choose **exactly one** method.
+Choose **exactly one** method. On **Windows**, `omawall autostart enable|disable|status` manages `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. On **macOS**, it manages `~/Library/LaunchAgents/com.omawall.daemon.plist` via `launchctl`. On **Linux**, it manages the systemd user service below:
 
 ### systemd user service *(recommended)*
 

@@ -15,8 +15,8 @@
 | Principle | In practice |
 |---|---|
 | **Optimize the engine, not the video** | Quality mode never downscales, caps, or skips. Efficiency comes from hardware decode, zero-copy import, and suspension — never from degrading the source |
-| **Event-driven everything** | A single `ppoll` loop over Wayland, signals, IPC, Hyprland socket2, power uevents and logind. No polling threads, no sleep loops, no async runtime |
-| **Smallest mechanism that works** | Direct `wayland-client` + EGL/GLES instead of SCTK windows, wgpu, or a Vulkan swapchain. A complexity choice, not a speed claim |
+| **Event-driven everything** | A single event loop (`ppoll` on Unix over display, signals, IPC, Hyprland/X11 events, power uevents and logind; `MsgWaitForMultipleObjectsEx` on Windows). No polling threads, no sleep loops, no async runtime |
+| **Smallest mechanism that works** | Direct native OS backends behind `src/platform/` (`wayland-client` + EGL/GLES and X11 `dlopen` fallback on Linux; Win32 `WorkerW` + WGL on Windows; AppKit `NSWindow` + `NSOpenGLContext` on macOS) instead of SCTK windows, wgpu, or a Vulkan swapchain |
 | **Bounded by construction** | One pending sample per output · ≤4 presentation-feedback requests in flight · capped file sizes, dimensions, queues and IPC messages |
 | **Fail loudly, degrade never** | Media/driver errors surface in `status`. Nothing silently lowers quality to hit a budget |
 
@@ -45,13 +45,11 @@ flowchart LR
 
 ## 🪟 Surfaces & event flow
 
-**[`src/display.rs`](src/display.rs)** binds one background layer per output:
+**`src/platform/`** dispatches per-OS display, OpenGL context, policy, signal, and autostart backends behind a unified facade (`PlatformDisplay`, `GlContext`, `GlWindow`, `Policy`, `Signals`, `Autostart`):
 
-- Anchored to all edges · exclusive zone `-1` · **empty input region** · no keyboard interactivity · no toplevel — it can never appear in a task switcher or steal focus
-- Configure is acknowledged **before** the first buffer is attached
-- Physical mode + transform give oriented pixel sizes; the viewporter maps them to the compositor's logical size, so fractional scaling and rotation are handled per output
-- Registry removal retires proxies only after EGL cleanup, so hot-unplug can't strand GPU resources
-- `wp_presentation` feedback tracks presented/discarded frames when the compositor advertises it
+- **Linux (`src/platform/linux/`)** — Wayland (`wayland.rs` + `egl.rs`) binds one `wlr-layer-shell` background layer per output (exclusive zone `-1`, empty input region, no keyboard interactivity, configure-before-attach, viewporter fractional scaling, `wp_presentation` feedback). When `WAYLAND_DISPLAY` is unset and `DISPLAY` is set, `x11.rs` falls back to `libX11` (`dlopen` of `libX11`/`libXrandr`/`libXinerama` + `EGL_PLATFORM_X11_KHR`) with `_NET_WM_WINDOW_TYPE_DESKTOP` windows.
+- **Windows (`src/platform/windows/`)** — attaches borderless `WS_CHILD` windows behind `SHELLDLL_DefView` via `Progman`/`WorkerW`, enumerates monitors with `EnumDisplayMonitors`, renders with WGL OpenGL 3.3 Core (`wglCreateContextAttribsARB`, `IS_GLES = false`), and runs `MsgWaitForMultipleObjectsEx`.
+- **macOS (`src/platform/macos/`)** — creates per-`NSScreen` borderless `NSWindow`s at `kCGDesktopWindowLevel - 1` (`CanJoinAllSpaces | Stationary | IgnoresCycle`, `ignoresMouseEvents = true`) with `NSOpenGLContext` Core (`IS_GLES = false`).
 
 **[`src/engine.rs`](src/engine.rs)** runs the loop:
 
@@ -69,7 +67,7 @@ ppoll ──► Wayland events ──► per-output policy ──► due? ──
 
 ### Native GUI (`src/gui/`)
 
-**[`src/gui/mod.rs`](src/gui/mod.rs)** implements `omawall gui` as an optional, separate foreground client process using the exact same minimal Wayland stack (`wayland-client` + `xdg-shell` + `wl_shm` double-buffered `memfd_create` surfaces, with `wl_seat` capability-gated pointer/keyboard input and an embedded 8×16 bitmap font in [`src/gui/font.rs`](src/gui/font.rs)) — zero GUI toolkit or async runtime dependencies. A dedicated background worker ([`src/gui/thumb.rs`](src/gui/thumb.rs)) decodes image and software-mode video keyframe thumbnails, caches them in `$XDG_CACHE_HOME/omawall/thumbs/`, and wakes the `ppoll` loop via a nonblocking pipe.
+**[`src/gui/app.rs`](src/gui/app.rs)** holds the 100% portable GUI state, layout, filtering, folder selection, IPC calls, and `Canvas` drawing (with [`src/gui/font.rs`](src/gui/font.rs) and [`src/gui/thumb.rs`](src/gui/thumb.rs)) — zero GUI toolkit or async runtime dependencies. **[`src/gui/mod.rs`](src/gui/mod.rs)** dispatches `omawall gui` to the native OS host: Wayland (`xdg-shell` + `wl_shm` `memfd_create`), X11 (`XCreateImage`/`XPutImage`), Windows (Win32 `StretchDIBits`), or macOS (AppKit `NSWindow` + `CGContext`). A dedicated background worker ([`src/gui/thumb.rs`](src/gui/thumb.rs)) decodes image and software-mode video keyframe thumbnails and caches them in the OS cache directory.
 
 ## 🎬 Graphics & media
 
@@ -79,10 +77,9 @@ ppoll ──► Wayland events ──► per-output policy ──► due? ──
 
 - Opens local regular files through a held descriptor; secondary demuxer opens are denied (`io_open` fails closed)
 - Bounds probe size, stream count, file size (32 GiB) and pixels (8192×4320 area)
-- VA-API path maps frames to **DRM PRIME**; **[`src/render.rs`](src/render.rs)** imports the two planes as EGLImages and rebinds reusable GL textures — avoiding CPU RGBA staging entirely (driver-internal copies may still exist; that is not claimed as zero)
-- The currently displayed mapped frame is kept alive by ownership until its replacement is bound; EGLImages are destroyed right after binding
-- Unavailable VA-API or a failed first import falls back to **software YUV** (`glTexSubImage2D`, stride-aware, reused storage). Midstream failures stop that output with a reported error — no retry storm
-- **Opt-in audio** (`audio = true`, default off): the demux loop also routes the best audio stream's packets to a second in-process codec; frames are resampled (libswresample) to S16/stereo/48 kHz and pushed as PTS-stamped chunks into a bounded queue (~1 MiB) owned by a dedicated thread running a PulseAudio simple stream (`src/audio.rs`, works over pipewire-pulse). The thread syncs by dropping chunks >120 ms behind the presented video PTS, inserting bounded silence when ahead, and flushing the server buffer on pause. Every audio failure (no server, write error, resampler) is contained to `audio=error` in `status` — video is never failed by audio. Teardown signals shutdown and hands the join to a detached reaper, because a blocking server write against a sinkless server must not hang decoder drop or daemon shutdown (found by test, 2026-12-18). At `speed ≠ 1.0`, position-based drop/silence keeps rough sync with audible chop — documented, not hidden
+**[`src/render.rs`](src/render.rs)** supports both GLES 3.0 (`#version 300 es` on Linux EGL) and OpenGL 3.3 Core (`#version 330 core` on Windows WGL / macOS `NSOpenGLContext`) via `Renderer::new(proc_address, is_gles)`. On Linux, VA-API frames map to **DRM PRIME** and import as EGLImages (`eglCreateImage` / `glEGLImageTargetTexture2DOES`), avoiding CPU RGBA staging; unavailable VA-API, failed import, Windows, and macOS use the shared **software YUV** (`glTexSubImage2D`, stride-aware, reused storage) or NVDEC download path.
+
+- **Opt-in audio** (`audio = true`, default off): `src/audio/` routes the best audio stream's packets through `libswresample` (S16/stereo/48 kHz) into a bounded queue (~1 MiB) owned by a dedicated thread running PulseAudio/PipeWire-pulse (`src/audio/pulse.rs` on Linux), `winmm` waveOut (`src/audio/waveout.rs` on Windows), or CoreAudio `AudioQueue` (`src/audio/coreaudio.rs` on macOS). Syncs via PTS drop/silence, flushes on pause, and isolates errors to `audio=error` without failing video.
 
 **[`src/images.rs`](src/images.rs)** uses the Rust `image` crate restricted to PNG/JPEG/GIF/WebP. Animations stream frame-by-frame and reopen at EOF — never pre-decoded. Static images convert to RGBA8 once. Inputs are capped at 512 MiB / 8192×4320.
 
@@ -147,8 +144,10 @@ Omawall's side of the contract:
 
 ## 📦 Dependencies & references
 
-Crates: `wayland-client` + `wayland-backend` (dispatch, native handles) · `wayland-protocols` / `-wlr` (generated protocols) · `wayland-egl` · `glow` (GLES dispatch) · `image` (PNG/JPEG/GIF/WebP only) · `serde`/`toml`/`serde_json` · `libc` · `anyhow`. Build-only: `bindgen` + system Clang + FFmpeg 9 headers.
-
-The release ELF links `libwayland-client`, `libwayland-egl`, `libEGL`, `libsystemd` (sd-bus), `libavformat`, `libavcodec`, `libavutil`, `libc` and the compiler runtime. Distribution multimedia libraries may transitively load X-related libraries, but Omawall itself opens **no X connection and uses no X11 API**.
+- **Shared crates**: `glow`, `image` (PNG/JPEG/GIF/WebP only), `serde`/`toml`/`serde_json`, `anyhow`.
+- **Unix / Linux (`cfg(unix)`, `cfg(target_os = "linux")`)**: `libc`, `wayland-client`, `wayland-backend`, `wayland-protocols`/`-wlr`, `wayland-egl`; runtime `dlopen` for X11 fallback (`libX11`, `libXrandr`, `libXinerama`, `libEGL`).
+- **Windows (`cfg(target_os = "windows")`)**: `windows-sys` (Win32 GDI, OpenGL, Pipes, Power, Registry, Shell, WindowsAndMessaging, Media Audio, Threading).
+- **macOS (`cfg(target_os = "macos")`)**: `objc2`, `objc2-foundation`, `objc2-app-kit`, `objc2-core-graphics`.
+- **Build-only**: `bindgen` + libclang + FFmpeg headers (`libavformat`, `libavcodec`, `libavutil`, `libswresample`, plus `pulse-simple` on Linux).
 
 References: [wayland-client docs](https://docs.rs/wayland-client/) · [wlr-layer-shell XML](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-layer-shell-unstable-v1.xml) · [Hyprland IPC wiki](https://wiki.hypr.land/IPC/) · [FFmpeg hwcontext](https://ffmpeg.org/doxygen/trunk/hwcontext_8h.html) · local `/usr/include/libav*` and `/usr/share/wayland-protocols`.
