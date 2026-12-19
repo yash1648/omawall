@@ -21,7 +21,7 @@ fn field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
         .next()
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn number(text: &str, key: &str) -> Option<u64> {
     field(text, key)?.parse().ok()
 }

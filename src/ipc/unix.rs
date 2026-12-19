@@ -26,8 +26,8 @@ fn runtime_root() -> Result<PathBuf> {
         {
             return Ok(dir);
         }
-        return Ok(PathBuf::from(env::var_os("HOME").context("HOME unset")?)
-            .join("Library/Application Support"));
+        Ok(PathBuf::from(env::var_os("HOME").context("HOME unset")?)
+            .join("Library/Application Support"))
     }
     #[cfg(not(target_os = "macos"))]
     {
