@@ -9,6 +9,7 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
+    println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
     let drm_header = if is_linux {
         "#include <libavutil/hwcontext_drm.h>\n"
     } else {
@@ -24,7 +25,7 @@ fn main() {
          #include <libavutil/display.h>\n\
          #include <libswresample/swresample.h>"
     );
-    bindgen::Builder::default()
+    let mut builder = bindgen::Builder::default()
         .header_contents("av.h", &headers)
         .allowlist_function("av.*")
         .allowlist_function("swr_.*")
@@ -32,7 +33,19 @@ fn main() {
         .allowlist_type("SwrContext")
         .allowlist_var("AV.*")
         .generate_comments(false)
-        .layout_tests(false)
+        .layout_tests(false);
+    if let Some(ffmpeg_dir) = std::env::var_os("FFMPEG_DIR").filter(|s| !s.is_empty()) {
+        let root = std::path::PathBuf::from(ffmpeg_dir);
+        let include = root.join("include");
+        if include.is_dir() {
+            builder = builder.clang_arg(format!("-I{}", include.display()));
+        }
+        let lib = root.join("lib");
+        if lib.is_dir() {
+            println!("cargo:rustc-link-search=native={}", lib.display());
+        }
+    }
+    builder
         .generate()
         .expect("FFmpeg headers and libclang required")
         .write_to_file(std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("av.rs"))

@@ -46,12 +46,19 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile $zip
           Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg-extract" -Force
           $root = Get-ChildItem -Path "$env:RUNNER_TEMP\ffmpeg-extract" -Directory | Select-Object -First 1
+          if (Test-Path "C:\ffmpeg") {
+            Remove-Item -Path "C:\ffmpeg" -Recurse -Force
+          }
           Move-Item -Path $root.FullName -Destination "C:\ffmpeg" -Force
+          if (-not (Test-Path "C:\ffmpeg\include\libavcodec\avcodec.h")) {
+            throw "FFmpeg headers not found at C:\ffmpeg\include\libavcodec\avcodec.h"
+          }
           if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) {
             choco install llvm -y --no-progress
           }
           "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "BINDGEN_EXTRA_CLANG_ARGS=-IC:\ffmpeg\include" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "FFMPEG_DIR=C:\ffmpeg" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "BINDGEN_EXTRA_CLANG_ARGS=-IC:/ffmpeg/include" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "RUSTFLAGS=-L native=C:\ffmpeg\lib" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "C:\ffmpeg\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
       - name: Clippy (default features)
