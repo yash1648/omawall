@@ -1,7 +1,8 @@
 # Omawall contributor instructions
 
-Omawall is a native Rust live wallpaper engine for Omarchy Linux and Hyprland.
-Continue the existing implementation. The `v0.2.6` baseline is a tested
+Omawall is a native Rust live wallpaper engine for Omarchy Linux and Hyprland,
+with cross-platform support across Linux (Wayland + X11 fallback), Windows, and
+macOS. Continue the existing implementation. The `v0.3.0` baseline is a tested
 pre-release, not a claim that every hardware path is production-ready.
 
 ## Start here
@@ -76,17 +77,17 @@ new services, frameworks, runtimes or dependencies.
 
 | Change | Start with |
 | --- | --- |
-| CLI, `setup`, `autostart`, picker, process startup, GPU environment | `src/main.rs` |
-| Native Wayland `xdg-shell` + `wl_shm` GUI (`omawall gui`) | `src/gui/` |
+| CLI, `setup`, `autostart`, picker, process startup, GPU environment | `src/main.rs`, `src/platform/{linux,windows,macos}/autostart.rs` |
+| Native GUI (`omawall gui`): portable state/canvas/thumbnailer + OS hosts | `src/gui/{mod.rs,app.rs,canvas.rs,font.rs,keys.rs,thumb.rs,wayland.rs,x11.rs,windows.rs,macos.rs}` |
 | TOML defaults, profiles, paths and monitor overrides | `src/config.rs`, `examples/config.toml` |
-| Unix socket, permissions and instance lock | `src/ipc.rs` |
+| IPC transport (Unix socket / Windows Named Pipe), permissions and instance lock | `src/ipc/{mod.rs,unix.rs,windows.rs}` |
 | Event loop, per-output state, shell handoff and recovery | `src/engine.rs` |
-| Layer-shell, scaling, frame callbacks, DPMS, color-management and presentation feedback | `src/display.rs` |
-| Fullscreen/layer IPC, battery events and logind | `src/policy.rs` |
+| Platform facade & display/surface backends (Wayland layer-shell, X11 `dlopen`, Win32 `WorkerW`, macOS `NSWindow`) | `src/platform/mod.rs`, `src/platform/linux/{mod.rs,wayland.rs,x11.rs}`, `src/platform/windows/{mod.rs,display.rs}`, `src/platform/macos/{mod.rs,display.rs}` |
+| Fullscreen/layer IPC, battery events and logind / OS power policy | `src/platform/linux/policy.rs`, `src/platform/windows/policy.rs`, `src/platform/macos/policy.rs` |
 | FFmpeg bindings, codec selection, mapping and loop timestamps | `build.rs`, `src/decoder.rs` |
-| Opt-in PulseAudio/PipeWire audio playback | `src/audio.rs` |
+| Opt-in audio playback (PulseAudio/PipeWire, `winmm`, CoreAudio) | `src/audio/{mod.rs,pulse.rs,waveout.rs,coreaudio.rs}` |
 | Stills, animation streaming, scheduling and pause/resume | `src/images.rs`, `src/playback.rs` |
-| EGL lifetime, plane import, color conversion and scaling | `src/egl.rs`, `src/render.rs`, `shaders/` |
+| GL/EGL/WGL/NSGL lifetime, plane import, color conversion and scaling | `src/platform/linux/egl.rs`, `src/platform/windows/wgl.rs`, `src/platform/macos/nsgl.rs`, `src/render.rs`, `shaders/` |
 | Optional GPU effects | `src/procedural.rs`, Cargo feature `procedural` |
 | Resource sampling and reproducible scenarios | `src/metrics.rs`, `benches/wayland.sh` |
 | Arch package, reversible installation, hooks and service | [packaging/README.md](packaging/README.md), `packaging/` |
@@ -126,6 +127,9 @@ physical suspend, real fullscreen coverage, HDR, battery transitions or Omarchy
 handoff. (That automated-suite limit stands; maintainer live-testing of
 suspend/battery/lock screen/theme-switch/8K/multi-hour runs is recorded in
 BENCHMARKS.md as user-reported — do not revert those entries to "unverified".)
+Cross-platform builds and unit tests are also verified in CI (`.github/workflows/ci.yml`)
+across `archlinux:latest` (including `tests/wayland.rs`), `windows-latest`, and
+`macos-latest` (run `50437056648`; `v0.3.0` release run `50437777253`).
 Report untested paths explicitly. For docs-only changes, verify paths,
 commands and claims against the checkout; don't activate a desktop session.
 

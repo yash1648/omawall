@@ -58,7 +58,7 @@ omawall set /absolute/path/to/tide.owshader
 | Regular UTF-8 file | ≤ 1024 bytes, **not** a symlink |
 | Strict parsing | All five fields required; extra fields and comments are rejected |
 | Read once | Parsed and validated at initialization; only numbers reach the shader |
-| Fixed program | Effects render through a built-in GLES3 program — files cannot inject GLSL, loops, or includes |
+| Fixed program | Effects render through a built-in shader program targeting **GLES 3.0 (`#version 300 es`) on Linux** and **OpenGL 3.3 Core (`#version 330 core`) on Windows and macOS** — files cannot inject GLSL, loops, or includes |
 
 > [!NOTE]
 > Procedural sources animate on the configured profile's clock like any other source — Quality mode presents them at their built-in rate without caps or skips.

@@ -10,6 +10,9 @@
 
 ---
 
+> [!NOTE]
+> All archived measurements below were captured on the **Linux** baseline (Omarchy / AMD Renoir / private Sway). Windows and macOS performance runs are not yet recorded here.
+
 > [!IMPORTANT]
 > **Headlines:** idle/static/paused = **0.00% CPU** · 1080p30 hardware decode = **3.2%** · two monitors sharing one decoder = **4.8%** (vs 9.8% unshared) · idle release halves heap · 10-min soak drift ≈ **0**
 
@@ -55,7 +58,7 @@
 
 - ✅ **Idle, static, paused and display-off are genuinely 0.00% CPU with zero context switches** in their windows. DPMS froze the frame counter and wake resumed it.
 - ✅ **Hardware decode crushes software** (3.2% vs 30.8% CPU for the same 1080p30 stream) and adds no presentation skips.
-- ⚠️ **Missed targets:** 1080p30 CPU wants <2% (got 3.20%), video RSS wants <50 MiB (got ~111 MiB), idle RSS wants <15 MiB (PSS 8.6 MiB ✓, RSS 29.8 MiB ✗). The shared-library footprint exists before EGL init; the big jump is Mesa/EGL + texture setup, then codec buffers and driver dispatch per frame. Attribution beyond that needs a profiler — see the backlog in [PROGRESS.md](PROGRESS.md#-p1--cpu--memory-optimization).
+- ⚠️ **Missed targets:** 1080p30 CPU wants <2% (got 3.20%), video RSS wants <50 MiB (got ~111 MiB), idle RSS wants <15 MiB (PSS 8.6 MiB ✓, RSS 29.8 MiB ✗). The shared-library footprint exists before EGL init; the big jump is Mesa/EGL + texture setup, then codec buffers and driver dispatch per frame. Attribution beyond that needs a profiler — see the backlog in [PROGRESS.md](PROGRESS.md#p1--cpu-and-memory-optimization).
 - ⚠️ Paused/DPMS-off retain ~44 MiB PSS by design (instant resume). Deep-idle release is future work, not a hidden trick.
 - 1080p30 recorded 787 voluntary + 3 involuntary context switches in 5 s. Switches are **not** a wakeup counter — don't read them as one.
 

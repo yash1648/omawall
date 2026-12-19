@@ -91,18 +91,18 @@ Refer to BENCHMARKS.md for methodology and supporting measurements.
 
 ## 5. Validation checkpoint
 
-Last verified: 2026-12-18.
+Last verified: 2026-12-19 (`v0.3.0`).
 
 | Validation | Result |
 |---|---|
+| Cross-platform CI (`archlinux:latest`, `windows-latest`, `macos-latest`) | Passed ([run 50437056648](https://github.com/yash1648/omawall/actions/runs/50437056648)) |
+| `v0.3.0` release workflow (Linux, Windows, macOS artifacts) | Passed ([run 50437777253](https://github.com/yash1648/omawall/actions/runs/50437777253)) |
 | Rustfmt | Passed |
 | Clippy — default features | Passed |
 | Clippy — all features | Passed |
-| Default unit tests | 19 passed |
-| All-feature unit tests | 21 passed |
-| Opt-in Wayland integration tests | 3 passed |
-| Default release build | Passed |
-| All-feature release build | Passed |
+| Default & all-feature unit tests | Passed |
+| Opt-in Wayland integration tests (`tests/wayland.rs`) | Passed (private Sway) |
+| Default & all-feature release builds | Passed |
 | Arch package creation | Passed |
 | Package contents verification | Passed |
 
@@ -129,7 +129,7 @@ These requirements apply to every subsequent development task.
 - Native graphics and multimedia libraries through Rust bindings are permitted.
 - No MPV or FFmpeg playback subprocesses.
 - No external wallpaper engine backend.
-- No X11 or XWayland dependency.
+- No compile-time X11 or XWayland dependency (Linux X11 fallback in `src/platform/linux/x11.rs` uses runtime `dlopen` only).
 - No heavyweight GUI frameworks or unnecessary runtimes.
 - Prefer event-driven processing over polling.
 - Avoid busy-waiting and unbounded allocations.
@@ -454,7 +454,7 @@ No additional optimization results have been measured at this checkpoint.
   - **Linux**: Preserved Wayland/Omarchy/Hyprland (`wlr-layer-shell` + EGL/GLES 3 + VA-API DRM PRIME + PulseAudio) and added generic X11 fallback (`src/platform/linux/x11.rs`, `src/gui/x11.rs` via `dlopen` `libX11`/`libXrandr`/`libXinerama` + `EGL_PLATFORM_X11_KHR`). Verified locally and in `archlinux:latest` CI (`cargo fmt --check`, `cargo clippy`, unit tests, and headless Sway `tests/wayland.rs`).
   - **Windows**: Implemented native `src/platform/windows/` (`Progman`/`WorkerW`, WGL OpenGL 3.3 Core, `MsgWaitForMultipleObjectsEx`, fullscreen/battery/power policy, `HKCU\...\Run` autostart), `src/ipc/windows.rs` (Named Pipes), `src/audio/waveout.rs` (`winmm`), and `src/gui/windows.rs` (`StretchDIBits`). Verified in `windows-latest` CI (clippy, unit tests, and release builds).
   - **macOS**: Implemented native `src/platform/macos/` (`NSWindow` at `kCGDesktopWindowLevel - 1`, `NSOpenGLContext` Core, `CGWindowListCopyWindowInfo`/`IOPSCopyPowerSourcesInfo`/`NSWorkspace` policy, `LaunchAgent` autostart), `src/audio/coreaudio.rs` (`AudioQueue`), and `src/gui/macos.rs` (AppKit + `CGContext`). Verified in `macos-latest` CI (clippy, unit tests, and release builds).
-  - **CI & Release**: Updated `.github/workflows/ci.yml` and added `.github/workflows/release.yml` for Linux, Windows, and macOS.
+  - **CI & Release**: Updated `.github/workflows/ci.yml` and added `.github/workflows/release.yml` for Linux, Windows, and macOS. Verified CI in [run 50437056648](https://github.com/yash1648/omawall/actions/runs/50437056648) and `v0.3.0` release artifacts in [run 50437777253](https://github.com/yash1648/omawall/actions/runs/50437777253).
 - **`v0.2.5`**: Ordered `omawall.service` `After=graphical-session.target` so `WAYLAND_DISPLAY` is imported before `ConditionEnvironment` runs, and added `openlayer`/`closelayer` tracking in `policy.rs`/`engine.rs` so `auto_handoff` fires even when `omarchy-background` maps after `omawall` starts.
 - **`v0.2.6`**: Fixed `Renderer::bind()` to bind the active cached DMA-BUF EGLImage texture (`texture_for_plane()`) instead of the empty fallback texture (fixing solid-green VA-API output), and hardened engine/audio/display/playback/config edge cases.
 - **`v0.2.7`**: Added the native Rust Wayland GUI (`omawall gui`, zero new dependencies: `xdg-shell`, `wl_shm`, AA rounded cards, live search, media/folder/sort filters, custom folders, background thumbnailer, engine controls, settings editor, live telemetry), recursive wallpaper discovery (`candidates()` up to 4 levels deep), `wl_seat` capability-gated input, and `gui_maps_toplevel_in_private_sway` in `tests/wayland.rs` (42 unit tests + 10 Sway integration tests passing).

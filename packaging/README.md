@@ -4,7 +4,7 @@
 
 **Reversible by design. Nothing here enables a service, starts the engine, or edits your configuration.**
 
-*The full walkthrough — requirements, first run, autostart, updates, troubleshooting — lives in [INSTALLATION.md](../INSTALLATION.md). This file covers the packaging specifics.*
+*This directory covers **Linux and Arch Linux** packaging (`PKGBUILD`, checkout-link scripts, systemd user unit, `.desktop` entry, and Hyprland/Omarchy hooks). **Windows and macOS** use the `v0.3.0` release archives or source build instructions in [INSTALLATION.md](../INSTALLATION.md).*
 
 </div>
 

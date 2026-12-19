@@ -22,7 +22,7 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
   - **Windows backend** (`src/platform/windows/`, `src/ipc/windows.rs`, `src/audio/waveout.rs`, `src/gui/windows.rs`): Win32 `Progman`/`WorkerW`, WGL OpenGL 3.3 Core, Named Pipes IPC, `winmm` waveOut audio, `StretchDIBits` GUI, and `HKCU\...\Run` autostart
   - **macOS backend** (`src/platform/macos/`, `src/audio/coreaudio.rs`, `src/gui/macos.rs`): AppKit `NSWindow` at desktop level, `NSOpenGLContext` OpenGL 3.3 Core, Unix socket IPC, CoreAudio `AudioQueue`, Cocoa GUI, and `LaunchAgent` autostart
 - **OpenGL 3.3 Core shader adaptation** (`src/render.rs`, `src/procedural.rs`, `shaders/`) alongside GLES 3.0
-- **Cross-platform CI & release workflows** (`.github/workflows/ci.yml`, `.github/workflows/release.yml`) verified on `archlinux:latest`, `windows-latest`, and `macos-latest`
+- **Cross-platform CI & release workflows** (`.github/workflows/ci.yml`, `.github/workflows/release.yml`) verified on `archlinux:latest`, `windows-latest`, and `macos-latest` ([CI run 50437056648](https://github.com/yash1648/omawall/actions/runs/50437056648), [`v0.3.0` release run 50437777253](https://github.com/yash1648/omawall/actions/runs/50437777253))
 
 ### Fixed
 
@@ -147,7 +147,8 @@ First working pre-release. Native Rust live wallpaper engine for Omarchy/Hyprlan
 - No shared decoding across monitors; no deep-idle resource release
 - Live handoff, physical suspend, battery transitions and multi-hour leak behavior unverified
 
-[Unreleased]: https://github.com/yash1648/omawall/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/yash1648/omawall/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/yash1648/omawall/compare/v0.2.7...v0.3.0
 [0.2.7]: https://github.com/yash1648/omawall/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/yash1648/omawall/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/yash1648/omawall/compare/v0.2.4...v0.2.5

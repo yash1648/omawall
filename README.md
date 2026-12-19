@@ -59,7 +59,8 @@
 ## 🚀 Quick start
 
 ```sh
-# 1 — install (pick one — full guide in INSTALLATION.md)
+# 1 — install prebuilt release or build from source (Linux, Windows, macOS — see INSTALLATION.md)
+# Linux quick install:
 curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | bash
 # …or from source:
 cargo build --release --locked && packaging/install.sh
@@ -117,9 +118,9 @@ omawall restore                               # hand the desktop back (and exit)
 ## 🎛️ CLI reference
 
 ```sh
-omawall gui                                          # launch native Wayland GUI
+omawall gui                                          # launch native GUI (Wayland / X11 / Win32 / macOS)
 omawall setup                                        # guided first run (CLI)
-omawall autostart enable|disable|status              # systemd user service
+omawall autostart enable|disable|status              # native autostart (systemd / Registry / LaunchAgent)
 omawall set /path/to/clip.webm --monitor eDP-1       # per-monitor wallpaper
 omawall set ~/Pictures/still.png                     # global wallpaper
 omawall pause · resume · toggle                      # transport controls
@@ -219,7 +220,7 @@ cargo test --locked --all-features --test wayland -- --ignored   # 10 private Sw
 - **Automatic quality reduction is opt-in** — the `adaptive` profile steps the presentation FPS cap down (full → 60 → 30 → 15) only under sustained measured lateness, with hysteresis, and reports `adaptive_fps=` in `status`. `Quality` never degrades. Note skipped frames are still decoded, so decode CPU does not drop — only presentation/render load does
 - **NVDEC is opt-in only** (`use_nvdec = true`, with `hardware_acceleration`): FFmpeg CUDA/NVDEC decode with download to system frames, falling back NVDEC → VA-API → software. Auto mode never probes or touches the discrete GPU; the display-driving GPU is preferred. Live-verified 2026-12-18 on a GTX 1650 Ti in a private headless session (`backend=nvdec`, frames advancing, 0 skips/discards); wake-from-suspended behavior closed complete by maintainer 2026-12-18 (runtime was already `active` on that host; not forced)
 - **Audio is opt-in** (`audio = true`, default off) — the audio track is decoded in-process, resampled to stereo 48 kHz, and played through PulseAudio/PipeWire-pulse (Linux), `winmm` waveOut (Windows), or CoreAudio `AudioQueue` (macOS) on a dedicated thread, PTS-synced to the video and pausing with it. No sound server or decode failure ever affects video (`status` shows `audio=on|paused|error`). At `speed ≠ 1.0` sync is approximate (position-based drop/silence)
-- **Cross-platform CI status:** Linux native (`fmt`, `clippy`, unit tests, and private Sway integration tests) is verified locally; Windows (`windows-latest`) and macOS (`macos-latest`) native compilation and runtime behavior are pending verification on GitHub Actions runners.
+- **Cross-platform CI status:** Linux (`ubuntu-latest` + `archlinux:latest` container), Windows (`windows-latest`), and macOS (`macos-latest`) run `clippy`, unit tests, and release builds in GitHub Actions; Linux also runs headless Sway integration tests. Live desktop runtime on Windows and macOS is not automated in CI.
 - **Proven live (maintainer-tested, user-reported):** physical suspend/resume ✅ · battery transitions ✅ · lock screen ✅ · theme-switch mid-handoff ✅ · 8K throughput ✅ · multi-hour leak runs ✅ — confirmed working by the maintainer on a live Omarchy session; no raw dump archived for these runs (agent-measured soaks remain in [BENCHMARKS.md](BENCHMARKS.md))
 - Decoders run **in-process** (standard native-library risk) — use trusted media · [SECURITY.md](SECURITY.md)
 
