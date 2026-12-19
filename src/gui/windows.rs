@@ -25,6 +25,7 @@ use windows_sys::Win32::{
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
     },
     UI::{
+        Controls::WM_MOUSELEAVE,
         Input::KeyboardAndMouse::{
             TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_BACK, VK_DOWN, VK_ESCAPE, VK_NEXT,
             VK_PRIOR, VK_RETURN, VK_UP,
@@ -34,7 +35,7 @@ use windows_sys::Win32::{
             GWLP_USERDATA, GetClientRect, GetMessageW, GetWindowLongPtrW, IDC_ARROW, KillTimer,
             LoadCursorW, MINMAXINFO, MSG, RegisterClassW, SetTimer, SetWindowLongPtrW,
             TranslateMessage, WM_CHAR, WM_CLOSE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN,
-            WM_MOUSELEAVE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW,
+            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW,
             WS_OVERLAPPEDWINDOW, WS_VISIBLE,
         },
     },
