@@ -95,14 +95,14 @@ pub fn xdg(key: &str, fallback: &str) -> Result<PathBuf> {
 pub fn config_dir() -> Result<PathBuf> {
     #[cfg(target_os = "windows")]
     {
-        return Ok(PathBuf::from(
+        Ok(PathBuf::from(
             env::var_os("APPDATA").context("APPDATA unset")?,
-        ));
+        ))
     }
     #[cfg(target_os = "macos")]
     {
-        return Ok(PathBuf::from(env::var_os("HOME").context("HOME unset")?)
-            .join("Library/Application Support"));
+        Ok(PathBuf::from(env::var_os("HOME").context("HOME unset")?)
+            .join("Library/Application Support"))
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {

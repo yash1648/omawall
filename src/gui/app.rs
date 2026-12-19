@@ -309,14 +309,17 @@ impl App {
         self.quit
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn width(&self) -> i32 {
         self.width
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn height(&self) -> i32 {
         self.height
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn last_poll_elapsed(&self) -> Duration {
         self.last_poll.elapsed()
     }

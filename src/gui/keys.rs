@@ -1,5 +1,6 @@
 //! Minimal Linux evdev keycode to ASCII mapping for pure-Rust text inputs.
 
+#[cfg(any(target_os = "linux", test))]
 pub fn evdev_to_char(key: u32, shift: bool) -> Option<char> {
     let ch = match key {
         2 => {
