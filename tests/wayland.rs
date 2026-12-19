@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use image::{Rgb, RgbImage};
 use std::{
     fs,
@@ -714,20 +716,28 @@ fn audio_opt_in_never_breaks_video() {
 }
 
 #[test]
-#[ignore = "requires private headless Sway; systemctl --user is expected to fail in the sandbox (no user manager), which is the asserted graceful path"]
+#[ignore = "requires private headless Sway"]
 fn autostart_enable_writes_unit_and_preserves_existing() {
     let s = Session::new();
     let unit = s.root.join(".config/systemd/user/omawall.service");
-    // Fresh enable: writes the embedded template, then fails cleanly at
-    // systemctl (no user manager in the sandbox) with guidance.
+    let assert_enable_outcome = |out: &Output| {
+        let text = String::from_utf8_lossy(&out.stderr).to_string()
+            + &String::from_utf8_lossy(&out.stdout);
+        if out.status.success() {
+            assert!(
+                text.contains("autostart enabled via systemd user service"),
+                "got: {text}"
+            );
+        } else {
+            assert!(text.contains("systemctl enable failed"), "got: {text}");
+        }
+    };
+    // Fresh enable: writes the embedded template. On a systemd-booted host
+    // without a user manager in the sandbox, systemctl --user --now fails
+    // cleanly with guidance; in a non-systemd container (Docker CI),
+    // systemctl enables offline and exits 0.
     let out = s.cli(&["autostart", "enable"]);
-    assert!(
-        !out.status.success(),
-        "enable should fail without a user manager: {out:?}"
-    );
-    let text =
-        String::from_utf8_lossy(&out.stderr).to_string() + &String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("systemctl enable failed"), "got: {text}");
+    assert_enable_outcome(&out);
     let written = fs::read_to_string(&unit).expect("unit file written");
     assert!(written.contains("ExecStart="), "unit content: {written}");
     assert!(written.contains("omawall run"));
@@ -740,7 +750,7 @@ fn autostart_enable_writes_unit_and_preserves_existing() {
     // A user-edited unit is preserved on re-enable (never overwritten).
     fs::write(&unit, "# user edit\n").unwrap();
     let out = s.cli(&["autostart", "enable"]);
-    assert!(!out.status.success());
+    assert_enable_outcome(&out);
     assert_eq!(fs::read_to_string(&unit).unwrap(), "# user edit\n");
     // Usage errors are clean failures, not panics.
     assert!(!s.cli(&["autostart"]).status.success());
