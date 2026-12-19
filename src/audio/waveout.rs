@@ -20,6 +20,7 @@ const RATE: u32 = 48_000;
 const SLOTS: usize = 4;
 const SLICE_BYTES: usize = 8192;
 
+#[repr(C)]
 struct Slot {
     hdr: WAVEHDR,
     buf: Vec<u8>,
@@ -41,8 +42,9 @@ impl Slot {
             return true;
         }
         loop {
-            // SAFETY: reading dwFlags from our own WAVEHDR while waveOut updates it atomically.
-            let flags = unsafe { std::ptr::read_volatile(&self.hdr.dwFlags) };
+            // SAFETY: reading dwFlags from our own WAVEHDR while waveOut updates it atomically;
+            // Slot is #[repr(C)] with hdr first, so dwFlags is 4-byte aligned.
+            let flags = unsafe { std::ptr::read_volatile(std::ptr::addr_of!(self.hdr.dwFlags)) };
             if flags & WHDR_DONE != 0 {
                 break;
             }
