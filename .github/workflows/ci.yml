@@ -13,7 +13,8 @@ jobs:
       - name: Install dependencies
         run: >
           pacman -Syu --noconfirm base-devel rust clang ffmpeg wayland
-          libglvnd libpulse systemd-libs pkgconf mesa libdrm sway grim
+          libglvnd libpulse systemd-libs pkgconf mesa libdrm sway grim &&
+          setcap -r /usr/bin/sway
       - name: Format
         run: cargo fmt --check
       - name: Clippy (default features)
