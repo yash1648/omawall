@@ -7,13 +7,21 @@ use super::{
     thumb::ThumbLoader,
 };
 use anyhow::{Context, Result};
-use std::{os::fd::AsRawFd, time::Duration};
+use std::{
+    io::Read,
+    os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd},
+    path::PathBuf,
+    time::Duration,
+};
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
         wl_buffer::{self, WlBuffer},
         wl_compositor::WlCompositor,
+        wl_data_device::{self, WlDataDevice},
+        wl_data_device_manager::{DndAction, WlDataDeviceManager},
+        wl_data_offer::{self, WlDataOffer},
         wl_keyboard::{self, WlKeyboard},
         wl_pointer::{self, WlPointer},
         wl_registry,
@@ -47,6 +55,9 @@ struct WaylandApp {
     _xdg_surface: XdgSurface,
     _toplevel: XdgToplevel,
     _seat: Option<WlSeat>,
+    _data_device: Option<WlDataDevice>,
+    dnd_offer: Option<WlDataOffer>,
+    offer_has_uri: bool,
     pointer: Option<WlPointer>,
     keyboard: Option<WlKeyboard>,
     buffers: Option<ShmBuffers>,
@@ -95,6 +106,11 @@ pub fn run() -> Result<()> {
     let shm: WlShm = globals.bind(&qh, 1..=1, ()).context("wl_shm")?;
     let wm_base: XdgWmBase = globals.bind(&qh, 1..=6, ()).context("xdg_wm_base")?;
     let seat: Option<WlSeat> = globals.bind(&qh, 1..=9, ()).ok();
+    let ddm: Option<WlDataDeviceManager> = globals.bind(&qh, 1..=3, ()).ok();
+    let data_device = seat
+        .as_ref()
+        .zip(ddm.as_ref())
+        .map(|(s, m)| m.get_data_device(s, &qh, ()));
 
     let surface = compositor.create_surface(&qh, ());
     let xdg_surface = wm_base.get_xdg_surface(&surface, &qh, ());
@@ -113,6 +129,9 @@ pub fn run() -> Result<()> {
         _xdg_surface: xdg_surface,
         _toplevel: toplevel,
         _seat: seat,
+        _data_device: data_device,
+        dnd_offer: None,
+        offer_has_uri: false,
         pointer: None,
         keyboard: None,
         buffers: None,
@@ -455,5 +474,160 @@ impl Dispatch<XdgToplevel, ()> for WaylandApp {
             }
             _ => {}
         }
+    }
+}
+
+impl Dispatch<WlDataDeviceManager, ()> for WaylandApp {
+    fn event(
+        _: &mut Self,
+        _: &WlDataDeviceManager,
+        _: wayland_client::protocol::wl_data_device_manager::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlDataOffer, ()> for WaylandApp {
+    fn event(
+        state: &mut Self,
+        _: &WlDataOffer,
+        event: wl_data_offer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_data_offer::Event::Offer { mime_type } = event
+            && mime_type == "text/uri-list"
+        {
+            state.offer_has_uri = true;
+        }
+    }
+}
+
+impl Dispatch<WlDataDevice, ()> for WaylandApp {
+    fn event(
+        state: &mut Self,
+        _: &WlDataDevice,
+        event: wl_data_device::Event,
+        _: &(),
+        conn: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_data_device::Event::DataOffer { .. } => {
+                state.offer_has_uri = false;
+            }
+            wl_data_device::Event::Enter { serial, id, .. } => {
+                state.dnd_offer = id;
+                if let Some(offer) = &state.dnd_offer
+                    && state.offer_has_uri
+                {
+                    offer.accept(serial, Some("text/uri-list".into()));
+                    offer.set_actions(DndAction::Copy, DndAction::Copy);
+                }
+            }
+            wl_data_device::Event::Motion { time, .. } => {
+                if let Some(offer) = &state.dnd_offer
+                    && state.offer_has_uri
+                {
+                    offer.accept(time, Some("text/uri-list".into()));
+                }
+            }
+            wl_data_device::Event::Leave => {
+                state.dnd_offer = None;
+                state.offer_has_uri = false;
+            }
+            wl_data_device::Event::Drop => {
+                if let Some(offer) = state.dnd_offer.take()
+                    && state.offer_has_uri
+                {
+                    let mut fds = [0i32; 2];
+                    // SAFETY: pipe creates two valid file descriptors on success.
+                    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } == 0 {
+                        // SAFETY: fds[0] and fds[1] are newly opened descriptors.
+                        let (mut reader, writer) = unsafe {
+                            (
+                                std::fs::File::from_raw_fd(fds[0]),
+                                OwnedFd::from_raw_fd(fds[1]),
+                            )
+                        };
+                        offer.receive("text/uri-list".into(), writer.as_fd());
+                        let _ = conn.flush();
+                        drop(writer);
+                        let mut buf = Vec::new();
+                        let _ = (&mut reader).take(16 * 1024).read_to_end(&mut buf);
+                        if let Some(path) = parse_uri_list(&String::from_utf8_lossy(&buf)) {
+                            state
+                                .app
+                                .handle_event(HostEvent::DropFile { path }, &WaylandHost);
+                        }
+                    }
+                    offer.finish();
+                    offer.destroy();
+                }
+                state.offer_has_uri = false;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn parse_uri_list(text: &str) -> Option<PathBuf> {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(raw) = line.strip_prefix("file://") {
+            let path_part = raw.strip_prefix("localhost").unwrap_or(raw);
+            if path_part.starts_with('/') {
+                return Some(PathBuf::from(percent_decode(path_part)));
+            }
+        }
+    }
+    None
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uri_list_parses_and_decodes_spaces() {
+        let list = "# comment\r\nfile:///home/user/My%20Video.mp4\r\n";
+        assert_eq!(
+            parse_uri_list(list),
+            Some(PathBuf::from("/home/user/My Video.mp4"))
+        );
     }
 }
