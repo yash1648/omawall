@@ -316,6 +316,14 @@ Explicit user approval required:
 
 ## 12. Session history
 
+### 2026-12-23 — `v0.2.0-alpha.0` cross-platform pre-release published
+
+- **Merged & tagged**: Merged `feat/cross-platform-hardening` into `main` (`9df4c18`) and created annotated tag `v0.2.0-alpha.0`.
+- **Main CI (`51395887871`)**: Passed across `linux` (`2m25s`), `windows` (`3m23s`), and `macos` (`arm64`, `5m59s`), including clean installer/uninstaller smoke tests.
+- **Release workflow (`51397205485`)**: Passed (`build-linux`, `build-windows`, `build-macos`, `publish`).
+- **Published pre-release**: <https://github.com/yash1648/omawall/releases/tag/v0.2.0-alpha.0> (`isPrerelease: true`). All 8 release assets + `SHA256SUMS` downloaded and verified with `sha256sum -c SHA256SUMS` (`OK` for all).
+- **Remaining blockers**: Physical desktop runtime verification on Windows 10/11 and Apple Silicon macOS (including `D3D11VA`/`VideoToolbox` playback, multi-monitor, sleep/wake, and GUI drag-and-drop on macOS/X11), Windows Authenticode signing, Apple Developer ID signing/notarization, and Intel macOS CI support.
+
 ### 2026-12-23 — Cross-platform hwaccel, GUI diagnostics/drag-drop, and installers
 
 - **Hardware decoding (`src/decoder.rs`, `src/playback.rs`, `src/engine.rs`)**: Added **D3D11VA** (`AV_HWDEVICE_TYPE_D3D11VA`, `d3d11va`) on Windows and **VideoToolbox** (`AV_HWDEVICE_TYPE_VIDEOTOOLBOX`, `videotoolbox`) on macOS via unified `download_hwframe` (`av_hwframe_transfer_data`) with software fallback, gated on `hardware_acceleration` (passed explicitly via `GroupKey`). Exposed `renderer=` (`gles3`/`gl33`) and `frame_transfer=` (`zero-copy-dmabuf`/`gpu-to-cpu-upload`/`cpu-upload`/`gpu-shader`) in `omawall status`. Linux VA-API DRM PRIME zero-copy and opt-in NVDEC are preserved unchanged.
