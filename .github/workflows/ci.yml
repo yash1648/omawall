@@ -33,14 +33,14 @@ jobs:
         run: cargo build --locked --release --all-features
       - name: Smoke-test Linux archive and checkout install/uninstall
         run: |
-          mkdir -p dist /tmp/omawall-smoke/bin
+          mkdir -p dist /tmp/omawall-tar/bin /tmp/omawall-pkg
           cp target/release/omawall dist/omawall
           tar -C dist -czf dist/omawall-linux-x86_64.tar.gz omawall
-          tar -C /tmp/omawall-smoke/bin -xzf dist/omawall-linux-x86_64.tar.gz
-          /tmp/omawall-smoke/bin/omawall version
-          PREFIX=/tmp/omawall-smoke bash packaging/install.sh
-          /tmp/omawall-smoke/bin/omawall version
-          PREFIX=/tmp/omawall-smoke bash packaging/uninstall.sh
+          tar -C /tmp/omawall-tar/bin -xzf dist/omawall-linux-x86_64.tar.gz
+          /tmp/omawall-tar/bin/omawall version
+          PREFIX=/tmp/omawall-pkg XDG_DATA_HOME=/tmp/omawall-pkg/share XDG_CONFIG_HOME=/tmp/omawall-pkg/config bash packaging/install.sh
+          /tmp/omawall-pkg/bin/omawall version
+          PREFIX=/tmp/omawall-pkg XDG_DATA_HOME=/tmp/omawall-pkg/share XDG_CONFIG_HOME=/tmp/omawall-pkg/config bash packaging/uninstall.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ci-linux-x86_64
@@ -90,22 +90,6 @@ jobs:
         run: cargo build --locked --release
       - name: Release build (all features)
         run: cargo build --locked --release --all-features
-      - name: Smoke-test Linux archive and checkout install/uninstall
-        run: |
-          mkdir -p dist /tmp/omawall-smoke/bin
-          cp target/release/omawall dist/omawall
-          tar -C dist -czf dist/omawall-linux-x86_64.tar.gz omawall
-          tar -C /tmp/omawall-smoke/bin -xzf dist/omawall-linux-x86_64.tar.gz
-          /tmp/omawall-smoke/bin/omawall version
-          PREFIX=/tmp/omawall-smoke bash packaging/install.sh
-          /tmp/omawall-smoke/bin/omawall version
-          PREFIX=/tmp/omawall-smoke bash packaging/uninstall.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ci-linux-x86_64
-          path: |
-            dist/omawall
-            dist/omawall-linux-x86_64.tar.gz
       - name: Verify Inno Setup installer build and clean install/uninstall
         shell: pwsh
         run: |
@@ -158,22 +142,6 @@ jobs:
         run: cargo build --locked --release
       - name: Release build (all features)
         run: cargo build --locked --release --all-features
-      - name: Smoke-test Linux archive and checkout install/uninstall
-        run: |
-          mkdir -p dist /tmp/omawall-smoke/bin
-          cp target/release/omawall dist/omawall
-          tar -C dist -czf dist/omawall-linux-x86_64.tar.gz omawall
-          tar -C /tmp/omawall-smoke/bin -xzf dist/omawall-linux-x86_64.tar.gz
-          /tmp/omawall-smoke/bin/omawall version
-          PREFIX=/tmp/omawall-smoke bash packaging/install.sh
-          /tmp/omawall-smoke/bin/omawall version
-          PREFIX=/tmp/omawall-smoke bash packaging/uninstall.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ci-linux-x86_64
-          path: |
-            dist/omawall
-            dist/omawall-linux-x86_64.tar.gz
       - name: Verify self-contained macOS DMG build and bundle execution
         run: |
           mkdir -p dist
