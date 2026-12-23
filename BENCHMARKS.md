@@ -13,6 +13,15 @@
 > [!NOTE]
 > All archived measurements below were captured on the **Linux** baseline (Omarchy / AMD Renoir / private Sway). Windows and macOS performance runs are not yet recorded here.
 
+### Verification tiers by platform
+
+| Platform | Build verified | Installer verified | Desktop runtime verified | Performance verified |
+|---|---|---|---|---|
+| **Linux (`x86_64` Wayland / Omarchy)** | ✅ CI + local | ✅ `install.sh` / `uninstall.sh` / `PKGBUILD` | ✅ Live Omarchy + private Sway | ✅ Measured below (AMD Renoir) |
+| **Windows 10/11 (`x86_64`)** | ✅ `windows-latest` CI | ✅ `setup.exe` silent install/uninstall smoke test in CI | ⚠️ Not yet tested on physical Windows | ⚠️ Unmeasured |
+| **macOS (`arm64`)** | ✅ `macos-latest` CI | ✅ Self-contained `.dmg` + `Omawall.app` smoke test in CI | ⚠️ Not yet tested on physical macOS | ⚠️ Unmeasured |
+| **macOS (`x86_64` Intel)** | ❌ Blocked in CI (Homebrew dropped `x86_64` bottles Sept 2026) | ❌ No prebuilt `.dmg` | ⚠️ Unverified | ⚠️ Unmeasured |
+
 > [!IMPORTANT]
 > **Headlines:** idle/static/paused = **0.00% CPU** · 1080p30 hardware decode = **3.2%** · two monitors sharing one decoder = **4.8%** (vs 9.8% unshared) · idle release halves heap · 10-min soak drift ≈ **0**
 
