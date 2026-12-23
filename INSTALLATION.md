@@ -23,7 +23,7 @@
 curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | sh
 ```
 
-Automatically downloads the latest release, verifies `SHA256SUMS`, and installs to `~/.local/bin/omawall`. On **Linux** (`x86_64`), it also writes a `.desktop` launcher (`~/.local/share/applications/omawall.desktop`). On **macOS** (`arm64`), it strips the Gatekeeper quarantine attribute and installs Homebrew FFmpeg if missing.
+Automatically downloads the latest release, verifies `SHA256SUMS`, and installs to `~/.local/bin/omawall`. On **Linux** (`x86_64`), it also writes a `.desktop` launcher (`~/.local/share/applications/omawall.desktop`) and checks required runtime libraries. On **macOS**, for a self-contained app bundle without Homebrew, use the `.dmg` (`Omawall.app`) from Releases.
 
 ### Windows (PowerShell)
 
@@ -53,8 +53,10 @@ Release artifacts are published on [GitHub Releases (`v0.3.0`)](https://github.c
 |---|---|---|
 | `omawall` | Linux (`x86_64`) | Standalone binary |
 | `omawall-linux-x86_64.tar.gz` | Linux (`x86_64`) | Tarball containing `omawall` |
-| `omawall-windows-x86_64.zip` | Windows (`x86_64`) | `omawall.exe` + bundled FFmpeg DLLs |
-| `omawall-macos-arm64.tar.gz` | macOS (`arm64`) | Tarball containing `omawall` |
+| `omawall-windows-x86_64-setup.exe` | Windows (`x86_64`) | Per-user Inno Setup installer (`omawall.exe` + FFmpeg DLLs, no admin required) |
+| `omawall-windows-x86_64.zip` | Windows (`x86_64`) | Portable zip (`omawall.exe` + bundled FFmpeg DLLs) |
+| `omawall-macos-arm64.dmg` / `omawall-macos-x86_64.dmg` | macOS (`arm64` / `x86_64`) | Disk image with `Omawall.app` |
+| `omawall-macos-arm64.tar.gz` / `omawall-macos-x86_64.tar.gz` | macOS (`arm64` / `x86_64`) | Tarball containing `omawall` |
 | `SHA256SUMS` | All | SHA-256 checksums for all release assets |
 
 #### Linux (`x86_64`)
@@ -97,24 +99,17 @@ if ($userPath -notlike "*$dest*") {
 }
 ```
 
-#### macOS (`arm64`)
+#### macOS (`arm64` & `x86_64`)
 
-The macOS binary links against Homebrew FFmpeg at runtime (`brew install ffmpeg`) and is currently unsigned, so remove the Gatekeeper quarantine attribute after extracting:
+Use the self-contained `Omawall.app` inside `omawall-macos-<arch>.dmg` (bundles FFmpeg runtime libraries inside `Contents/Frameworks/`), or the standalone tarball (`brew install ffmpeg` required for the standalone CLI binary):
 
 ```sh
-# 1. Install runtime FFmpeg dependency
+# Standalone tarball (requires Homebrew FFmpeg)
 brew install ffmpeg
-
-# 2. Download tarball and checksums
 curl -fLO https://github.com/yash1648/omawall/releases/download/v0.3.0/omawall-macos-arm64.tar.gz
 curl -fLO https://github.com/yash1648/omawall/releases/download/v0.3.0/SHA256SUMS
-
-# 3. Verify SHA256
 grep 'omawall-macos-arm64.tar.gz' SHA256SUMS | shasum -a 256 -c -
-
-# 4. Extract, clear quarantine on unsigned binary, and install
 tar -xzf omawall-macos-arm64.tar.gz
-xattr -d com.apple.quarantine ./omawall
 mkdir -p ~/.local/bin
 install -m 755 ./omawall ~/.local/bin/omawall
 ```
@@ -399,3 +394,12 @@ First disable autostart (`omawall autostart disable`, plus any Hyprland snippet 
 | Unsure which binary is running | `which omawall` (Unix) / `where.exe omawall` (Windows) — you likely mixed install methods |
 
 Still stuck? `omawall run` in the foreground prints decoder/render errors to stderr, and `omawall benchmark 10` samples the live daemon's CPU, memory, and GPU counters.
+
+---
+
+## 🔐 Code Signing, Notarization & Distribution
+
+- **Release status**: GitHub Releases are published as **pre-releases** (`--prerelease`) until Windows and macOS desktop integration are runtime-verified on physical hardware. All artifacts are accompanied by `SHA256SUMS`.
+- **Linux**: Distributed as prebuilt binaries (`install-release.sh`) and Arch `PKGBUILD` (`packaging/PKGBUILD`). Generic `.deb`/`.rpm` packages are currently deferred because FFmpeg/Wayland SONAMEs vary across Ubuntu/Debian/Fedora releases; source builds (`cargo build --release --locked`) or `install-release.sh` are recommended outside Arch.
+- **Windows**: `omawall-windows-x86_64-setup.exe` (Inno Setup, `PrivilegesRequired=lowest`, optional User `PATH` task) and `omawall-windows-x86_64.zip` bundle BtbN FFmpeg GPL shared DLLs (note: GPLv3 redistribution terms apply to the bundled FFmpeg DLLs). Both are currently **unsigned** (no Authenticode certificate), so Windows SmartScreen may display an unrecognized-publisher prompt. Production distribution requires signing with an Authenticode certificate (`signtool.exe`).
+- **macOS**: `Omawall.app` inside `.dmg` is self-contained (FFmpeg dylibs are bundled inside `Contents/Frameworks/` with `@executable_path/../Frameworks/` install names, ad-hoc signed), while standalone `.tar.gz` binaries require Homebrew `ffmpeg`. Because releases are currently **not** signed with an Apple Developer ID or notarized, macOS Gatekeeper may block downloaded binaries until an Apple Developer ID Application certificate (`codesign --options runtime`), `xcrun notarytool submit`, and `xcrun stapler staple` are provisioned.

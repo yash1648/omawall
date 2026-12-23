@@ -31,6 +31,22 @@ jobs:
         run: cargo build --locked --release
       - name: Release build (all features)
         run: cargo build --locked --release --all-features
+      - name: Smoke-test Linux archive and checkout install/uninstall
+        run: |
+          mkdir -p dist /tmp/omawall-tar/bin /tmp/omawall-pkg
+          cp target/release/omawall dist/omawall
+          tar -C dist -czf dist/omawall-linux-x86_64.tar.gz omawall
+          tar -C /tmp/omawall-tar/bin -xzf dist/omawall-linux-x86_64.tar.gz
+          /tmp/omawall-tar/bin/omawall version
+          PREFIX=/tmp/omawall-pkg XDG_DATA_HOME=/tmp/omawall-pkg/share XDG_CONFIG_HOME=/tmp/omawall-pkg/config bash packaging/install.sh
+          /tmp/omawall-pkg/bin/omawall version
+          PREFIX=/tmp/omawall-pkg XDG_DATA_HOME=/tmp/omawall-pkg/share XDG_CONFIG_HOME=/tmp/omawall-pkg/config bash packaging/uninstall.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-linux-x86_64
+          path: |
+            dist/omawall
+            dist/omawall-linux-x86_64.tar.gz
 
   windows:
     runs-on: windows-latest
@@ -74,6 +90,31 @@ jobs:
         run: cargo build --locked --release
       - name: Release build (all features)
         run: cargo build --locked --release --all-features
+      - name: Verify Inno Setup installer build and clean install/uninstall
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/win-stage | Out-Null
+          Copy-Item target/release/omawall.exe dist/win-stage/
+          Copy-Item C:\ffmpeg\bin\*.dll dist/win-stage/
+          iscc "/DVersion=0.3.0" "/DStageDir=${{ github.workspace }}\dist\win-stage" "/DOutDir=${{ github.workspace }}\dist" packaging/windows/omawall.iss
+          if (-not (Test-Path "dist/omawall-windows-x86_64-setup.exe")) {
+            throw "Windows setup.exe was not generated"
+          }
+          # Clean silent install test without C:\ffmpeg\bin on PATH
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -ne 'C:\ffmpeg\bin' }) -join ';'
+          Start-Process -FilePath "dist/omawall-windows-x86_64-setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          $installed = "$env:LOCALAPPDATA\Omawall\bin\omawall.exe"
+          if (-not (Test-Path $installed)) { throw "Installed omawall.exe missing" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Omawall.lnk")) { throw "Start Menu shortcut missing" }
+          & $installed version
+          $uninst = "$env:LOCALAPPDATA\Omawall\bin\unins000.exe"
+          if (-not (Test-Path $uninst)) { throw "Uninstaller missing" }
+          Start-Process -FilePath $uninst -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
+          if (Test-Path $installed) { throw "omawall.exe still present after uninstall" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-windows-x86_64
+          path: dist/omawall-windows-x86_64-setup.exe
 
   macos:
     runs-on: macos-latest
@@ -101,3 +142,22 @@ jobs:
         run: cargo build --locked --release
       - name: Release build (all features)
         run: cargo build --locked --release --all-features
+      - name: Verify self-contained macOS DMG build and bundle execution
+        run: |
+          mkdir -p dist
+          bash packaging/macos/make-dmg.sh target/release/omawall 0.3.0 "dist/omawall-macos-arm64.dmg"
+          test -s "dist/omawall-macos-arm64.dmg"
+          hdiutil attach "dist/omawall-macos-arm64.dmg" -mountpoint /tmp/omawall-dmg -nobrowse -quiet
+          cp -R /tmp/omawall-dmg/Omawall.app /tmp/Omawall.app
+          hdiutil detach /tmp/omawall-dmg -quiet
+          codesign --verify --deep --strict /tmp/Omawall.app
+          if otool -L /tmp/Omawall.app/Contents/MacOS/omawall /tmp/Omawall.app/Contents/Frameworks/*.dylib | grep -Eq '/opt/homebrew|/usr/local'; then
+            echo "error: non-relocated Homebrew path found" >&2
+            exit 1
+          fi
+          /tmp/Omawall.app/Contents/MacOS/omawall version
+          rm -rf /tmp/Omawall.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-macos-arm64
+          path: dist/omawall-macos-arm64.dmg

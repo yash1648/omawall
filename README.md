@@ -56,37 +56,41 @@
 - 🌍 **Cross-platform native backends** — Linux (Wayland/Omarchy/Hyprland + X11 fallback), Windows (Win32 `WorkerW` + WGL OpenGL 3.3 Core + Named Pipes + `waveOut` + Registry `Run` autostart), and macOS (AppKit `NSWindow` at desktop level + `NSOpenGLContext` + Unix socket + CoreAudio `AudioQueue` + `LaunchAgent` autostart).
 - 🏠 **Omarchy-native** — detects the stock background owner and never paints over it; handoff is explicit, reversible, and crash-safe.
 
-## 🚀 Quick start
+## 🚀 Install (`v0.2.0-alpha.0` Pre-release)
 
-**1. Install** *(prebuilt release with SHA256 verification; see [INSTALLATION.md](INSTALLATION.md) for manual binaries, Arch `packaging/`, and building from source)*:
+No Rust, Cargo, Clang, or manual compilation is required for supported platforms.
 
-```sh
-# Linux & macOS
-curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh | sh
-```
+| Platform | Direct Download / One-Command Install | Notes |
+|---|---|---|
+| **Linux (`x86_64`)** | [omawall-linux-x86_64.tar.gz](https://github.com/yash1648/omawall/releases/download/v0.2.0-alpha.0/omawall-linux-x86_64.tar.gz) or:<br>`curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install-release.sh \| sh` | Uses system FFmpeg/Wayland/EGL; Arch `PKGBUILD` in [packaging/](packaging/) |
+| **Windows 10/11 (`x86_64`)** | [omawall-windows-x86_64-setup.exe](https://github.com/yash1648/omawall/releases/download/v0.2.0-alpha.0/omawall-windows-x86_64-setup.exe) | Per-user installer (no admin required), bundles FFmpeg DLLs, Start Menu shortcut, optional `PATH` |
+| **macOS Apple Silicon (`arm64`)** | [omawall-macos-arm64.dmg](https://github.com/yash1648/omawall/releases/download/v0.2.0-alpha.0/omawall-macos-arm64.dmg) | Self-contained `Omawall.app` (bundles FFmpeg dylibs; no Homebrew needed) |
+| **macOS Intel (`x86_64`)** | Source-build-only (no prebuilt `.dmg`) | Unverified; Homebrew dropped `x86_64` bottles Sept 2026 |
 
-```powershell
-# Windows (PowerShell)
-irm https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install.ps1 | iex
-```
+Verify downloads against [SHA256SUMS](https://github.com/yash1648/omawall/releases/download/v0.2.0-alpha.0/SHA256SUMS). Bundled FFmpeg GPLv3 notices: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Developer source-build instructions: [INSTALLATION.md](INSTALLATION.md).
 
-**2. Launch & enable autostart:**
+### Quick walkthrough
 
-```sh
-omawall gui                 # visual browser & settings (or `omawall setup` for CLI)
-omawall autostart enable    # optional: start automatically on login
-```
+1. **Launch** `Omawall` from your Start Menu / Applications / launcher (or run `omawall gui`).
+2. **Select or drag-and-drop** a video, GIF, WebP, or image (click `+ Add` in the sidebar to include custom folders).
+3. **Choose a monitor** in the top bar (or leave **All** selected).
+4. **Apply** by clicking any wallpaper card — Omawall starts the background engine automatically and preserves original resolution and frame rate (**Quality** mode).
+5. **Startup & Restore**: Toggle **Autostart** in the top bar to start on login; click **Restore** (or **Stop**) to hand your desktop back to the original wallpaper.
 
-**3. Verify + observe:**
+### Compatibility & verification status
 
-```sh
-omawall doctor
-omawall status
-omawall benchmark 10        # live CPU / memory / GPU sample of the running daemon
-```
+- **Linux (Wayland / Omarchy / Hyprland)**: Playback (`vaapi-dmabuf` zero-copy + `gles3`), fullscreen/DPMS pause, Omarchy handoff/restore, and performance baselines are verified in the documented test environment.
+- **Windows 10/11 (`x86_64`) & macOS Apple Silicon (`arm64`)**: Builds, unit tests, and clean installer/uninstaller smoke tests (`setup.exe`, self-contained `.dmg`) passed in CI ([run 51394361492](https://github.com/yash1648/omawall/actions/runs/51394361492)), **but physical desktop playback remains unverified**.
+- **Hardware decoding**: Windows `D3D11VA` and macOS `VideoToolbox` currently use a safe GPU-to-CPU-to-GL transfer (`frame_transfer=gpu-to-cpu-upload`), not verified zero-copy surface interop.
+- **Signing**: Windows and macOS artifacts are currently unsigned/ad-hoc signed and un-notarized (Windows SmartScreen or macOS Gatekeeper may prompt).
 
-> [!TIP]
-> No configuration? The engine starts idle and waits. Prefer logs? Run `omawall run` in the foreground instead of `omawall start`.
+| Platform | Implemented | Build verified | Installer verified | Runtime verified | Unsupported / caveats |
+|---|---|---|---|---|---|
+| **Linux (Wayland / Omarchy / Hyprland)** | ✅ | ✅ CI + local | ✅ CI smoke + `PKGBUILD` | ✅ Live Omarchy + private Sway | No ICC/SDR gamut management; HDR passthrough unverified on HDR panel |
+| **Linux (X11 fallback)** | ✅ (`dlopen`) | ✅ CI + local | ✅ CI smoke | ⚠️ Untested on live X11 | Fallback only when `WAYLAND_DISPLAY` is unset |
+| **Windows 10/11 (`x86_64`)** | ✅ (`WorkerW` + WGL + `D3D11VA`) | ✅ `windows-latest` CI | ✅ Silent install/uninstall in CI | ⚠️ Not yet tested on physical Windows | `D3D11VA` uses `gpu-to-cpu-upload`; unsigned |
+| **macOS (`arm64`)** | ✅ (`NSWindow` + `NSOpenGL` + `VideoToolbox`) | ✅ `macos-latest` CI | ✅ Self-contained `.dmg` (`otool -L` + launch) in CI | ⚠️ Not yet tested on physical macOS | `VideoToolbox` uses `gpu-to-cpu-upload`; ad-hoc signed, un-notarized |
+| **macOS (`x86_64` Intel)** | ✅ Source-compatible | ❌ Blocked in CI | ❌ No prebuilt `.dmg` | ⚠️ Unverified | Source-build-only |
 
 ## 🖥️ Native GUI (`omawall gui`)
 

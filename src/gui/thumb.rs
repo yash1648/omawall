@@ -224,7 +224,7 @@ fn scale_cover_rgba(rgba: &[u8], sw: i32, sh: i32) -> Vec<u32> {
 }
 
 fn decode_video_thumb(path: &Path) -> Option<Vec<u32>> {
-    let mut dec = Decoder::open(path, None, false, false).ok()?;
+    let mut dec = Decoder::open(path, None, false, false, false).ok()?;
     let frame = dec.next_frame().ok()?;
     let raw = frame.raw();
     let sw = raw.width;

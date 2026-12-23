@@ -104,7 +104,13 @@ pub struct Playback {
     pub skipped: u64,
 }
 impl Playback {
-    pub fn open(spec: &str, node: Option<&Path>, nvdec: bool, audio: bool) -> Result<Self> {
+    pub fn open(
+        spec: &str,
+        node: Option<&Path>,
+        hwaccel: bool,
+        nvdec: bool,
+        audio: bool,
+    ) -> Result<Self> {
         let path = Path::new(spec);
         let ext = path
             .extension()
@@ -116,11 +122,30 @@ impl Playback {
                 (Reader::Image(Images::open(path)?), "image")
             }
             "mp4" | "mkv" | "webm" | "m4v" => {
-                let decoder = Decoder::open(path, node, nvdec, audio)?;
+                let decoder = Decoder::open(path, node, hwaccel, nvdec, audio)?;
                 let name = if decoder.nvdec() {
                     "nvdec"
                 } else if decoder.hardware() {
-                    "vaapi-dmabuf"
+                    #[cfg(target_os = "linux")]
+                    {
+                        "vaapi-dmabuf"
+                    }
+                    #[cfg(target_os = "windows")]
+                    {
+                        "d3d11va"
+                    }
+                    #[cfg(target_os = "macos")]
+                    {
+                        "videotoolbox"
+                    }
+                    #[cfg(not(any(
+                        target_os = "linux",
+                        target_os = "windows",
+                        target_os = "macos"
+                    )))]
+                    {
+                        "hardware"
+                    }
                 } else {
                     "software"
                 };
@@ -161,6 +186,14 @@ impl Playback {
         match &self.reader {
             Reader::Video(d) => d.audio_state(),
             _ => "off",
+        }
+    }
+    pub fn frame_transfer(&self) -> &'static str {
+        match self.backend {
+            "vaapi-dmabuf" => "zero-copy-dmabuf",
+            "d3d11va" | "videotoolbox" | "nvdec" => "gpu-to-cpu-upload",
+            "gles" => "gpu-shader",
+            _ => "cpu-upload",
         }
     }
     /// Drop the decoder, pending and displayed frames. Playback position
@@ -208,11 +241,12 @@ impl Playback {
         &mut self,
         spec: &str,
         node: Option<&Path>,
+        hwaccel: bool,
         nvdec: bool,
         audio: bool,
     ) -> Result<()> {
         let pos = self.clock.last_pts.unwrap_or_default();
-        let mut fresh = Self::open(spec, node, nvdec, audio)?;
+        let mut fresh = Self::open(spec, node, hwaccel, nvdec, audio)?;
         let mut epoch = pos;
         match &mut fresh.reader {
             Reader::Video(decoder) => {
@@ -370,12 +404,12 @@ mod tests {
         std::fs::write(&path, gif)?;
         let spec = path.to_string_lossy().into_owned();
         let res = (|| -> Result<()> {
-            let mut pb = Playback::open(&spec, None, false, false)?;
+            let mut pb = Playback::open(&spec, None, false, false, false)?;
             // Simulate having presented frame 0 (pts=0) and frame 1 (pts=30ms).
             pb.clock.last_pts = Some(Duration::from_millis(25));
             pb.unload();
             assert!(pb.released);
-            pb.reload(&spec, None, false, false)?;
+            pb.reload(&spec, None, false, false, false)?;
             assert!(!pb.released);
             // Fast-forward landed on frame 1 (pts=30ms >= 25ms) and aligned epoch to 30ms.
             let pending_pts = pb.pending.as_ref().map(Sample::pts);

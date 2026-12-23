@@ -6,8 +6,8 @@ use super::{
 };
 use anyhow::{Result, ensure};
 use std::{
-    ffi::OsStr,
-    os::windows::ffi::OsStrExt,
+    ffi::{OsStr, OsString},
+    os::windows::ffi::{OsStrExt, OsStringExt},
     ptr::{null, null_mut},
     sync::OnceLock,
 };
@@ -30,12 +30,13 @@ use windows_sys::Win32::{
             TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_BACK, VK_DOWN, VK_ESCAPE, VK_NEXT,
             VK_PRIOR, VK_RETURN, VK_UP,
         },
+        Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
         WindowsAndMessaging::{
             CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
             GWLP_USERDATA, GetClientRect, GetMessageW, GetWindowLongPtrW, IDC_ARROW, KillTimer,
             LoadCursorW, MINMAXINFO, MSG, RegisterClassW, SetTimer, SetWindowLongPtrW,
-            TranslateMessage, WM_CHAR, WM_CLOSE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN,
-            WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW,
+            TranslateMessage, WM_CHAR, WM_CLOSE, WM_DROPFILES, WM_GETMINMAXINFO, WM_KEYDOWN,
+            WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW,
             WS_OVERLAPPEDWINDOW, WS_VISIBLE,
         },
     },
@@ -196,6 +197,10 @@ pub fn run() -> Result<()> {
     ensure!(!hwnd.is_null(), "CreateWindowExW(gui) failed: {}", unsafe {
         GetLastError()
     });
+    // SAFETY: hwnd is a valid top-level window created above.
+    unsafe {
+        DragAcceptFiles(hwnd, 1);
+    }
 
     let loader = ThumbLoader::spawn()?;
     let mut host = WinHost;
@@ -436,6 +441,33 @@ unsafe extern "system" fn gui_wndproc(
             // SAFETY: pairs with BeginPaint above.
             unsafe {
                 EndPaint(hwnd, &ps);
+            }
+            0
+        }
+        WM_DROPFILES => {
+            let hdrop = wparam as HDROP;
+            // SAFETY: hdrop is the HDROP handle delivered by WM_DROPFILES.
+            let count = unsafe { DragQueryFileW(hdrop, u32::MAX, null_mut(), 0) };
+            if count > 0 {
+                // SAFETY: querying length of first dropped path.
+                let len = unsafe { DragQueryFileW(hdrop, 0, null_mut(), 0) } as usize;
+                if len > 0 {
+                    let mut buf = vec![0u16; len + 1];
+                    // SAFETY: buf has len + 1 capacity for the null-terminated UTF-16 path.
+                    let copied =
+                        unsafe { DragQueryFileW(hdrop, 0, buf.as_mut_ptr(), (len + 1) as u32) };
+                    if copied > 0 {
+                        let path =
+                            std::path::PathBuf::from(OsString::from_wide(&buf[..copied as usize]));
+                        state
+                            .app
+                            .handle_event(HostEvent::DropFile { path }, &state.host);
+                    }
+                }
+            }
+            // SAFETY: DragFinish releases the HDROP handle allocated by Explorer.
+            unsafe {
+                DragFinish(hdrop);
             }
             0
         }

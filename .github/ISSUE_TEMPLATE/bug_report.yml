@@ -1,0 +1,50 @@
+name: Bug Report
+description: Report a crash, rendering issue, or unexpected behavior in Omawall
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Linux (Wayland / Omarchy / Hyprland)
+        - Linux (Wayland / Sway or other)
+        - Linux (X11)
+        - Windows 11 (x86_64)
+        - Windows 10 (x86_64)
+        - macOS (Apple Silicon arm64)
+        - macOS (Intel x86_64 - source build)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Omawall Version
+      placeholder: "v0.2.0-alpha.0"
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU(s)
+      placeholder: "e.g. AMD Radeon Vega Renoir / NVIDIA RTX 3060 / Apple M2"
+    validations:
+      required: true
+  - type: input
+    id: pipeline
+    attributes:
+      label: Decoder, Renderer & Frame-Transfer Mode (from `omawall status`)
+      placeholder: "e.g. d3d11va / gl33 / gpu-to-cpu-upload"
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Steps to reproduce and expected vs actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (`omawall doctor`, `omawall status`, or `omawall run` stderr)
+      render: text

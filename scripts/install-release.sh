@@ -116,8 +116,7 @@ case "$os:$arch" in
         if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = "1" ]; then
             asset="omawall-macos-arm64.tar.gz"
         else
-            echo "error: unsupported macOS architecture: $arch (only arm64 release binary is published)" >&2
-            exit 1
+            asset="omawall-macos-x86_64.tar.gz"
         fi
         ;;
     *)
@@ -201,6 +200,34 @@ Exec=omawall stop
 Icon=omawall
 EOF
         chmod 0644 "$app_dir/omawall.desktop"
+    fi
+    if command -v ldconfig >/dev/null 2>&1; then
+        cache=$(ldconfig -p 2>/dev/null || true)
+        missing=""
+        for lib in libavcodec.so libEGL.so.1 libwayland-client.so.0; do
+            case "$cache" in
+                *"$lib"*) ;;
+                *) missing="$missing $lib" ;;
+            esac
+        done
+        if [ -n "$missing" ]; then
+            distro=""
+            if [ -r /etc/os-release ]; then
+                distro=$(. /etc/os-release && printf '%s %s' "${ID:-}" "${ID_LIKE:-}")
+            fi
+            echo "warning: missing runtime libraries:$missing" >&2
+            case "$distro" in
+                *arch*|*omarchy*)
+                    echo "  install with: sudo pacman -S --needed ffmpeg wayland libglvnd mesa libpulse systemd-libs" >&2
+                    ;;
+                *debian*|*ubuntu*)
+                    echo "  install with: sudo apt install -y ffmpeg libegl1 libglvnd0 libwayland-client0 libpulse0" >&2
+                    ;;
+                *fedora*|*rhel*)
+                    echo "  install with: sudo dnf install -y ffmpeg-free mesa-libEGL libglvnd-egl libwayland-client pulseaudio-libs" >&2
+                    ;;
+            esac
+        fi
     fi
 elif [ "$os" = "Darwin" ]; then
     xattr -d com.apple.quarantine "$dest" 2>/dev/null || true

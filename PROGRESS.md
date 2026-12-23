@@ -316,6 +316,20 @@ Explicit user approval required:
 
 ## 12. Session history
 
+### 2026-12-23 — Cross-platform hwaccel, GUI diagnostics/drag-drop, and installers
+
+- **Hardware decoding (`src/decoder.rs`, `src/playback.rs`, `src/engine.rs`)**: Added **D3D11VA** (`AV_HWDEVICE_TYPE_D3D11VA`, `d3d11va`) on Windows and **VideoToolbox** (`AV_HWDEVICE_TYPE_VIDEOTOOLBOX`, `videotoolbox`) on macOS via unified `download_hwframe` (`av_hwframe_transfer_data`) with software fallback, gated on `hardware_acceleration` (passed explicitly via `GroupKey`). Exposed `renderer=` (`gles3`/`gl33`) and `frame_transfer=` (`zero-copy-dmabuf`/`gpu-to-cpu-upload`/`cpu-upload`/`gpu-shader`) in `omawall status`. Linux VA-API DRM PRIME zero-copy and opt-in NVDEC are preserved unchanged.
+- **GUI diagnostics & drag-and-drop (`src/metrics.rs`, `src/gui/app.rs`, `src/gui/windows.rs`, `src/gui/wayland.rs`, `Cargo.toml`)**: Added non-blocking `metrics::live_snapshot` (CPU% + `RSS`/`PSS` on Linux, `Working Set` via `K32GetProcessMemoryInfo` on Windows, `RSS` via `proc_pidinfo` on macOS) displayed in the Telemetry tab without conflating OS memory metrics. Added `HostEvent::DropFile` in `App` wired to `DragAcceptFiles`/`WM_DROPFILES` on Windows and `wl_data_device_manager` (`text/uri-list`) on Linux Wayland.
+- **Installers & CI (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `packaging/windows/omawall.iss`, `packaging/macos/make-dmg.sh`, `scripts/install-release.sh`)**: Added Inno Setup per-user Windows installer (`omawall-windows-x86_64-setup.exe`, optional `PATH` task), self-contained macOS `Omawall.app` + `.dmg` builder (bundles non-system FFmpeg dylibs into `Contents/Frameworks/` with `@executable_path/../Frameworks/` + `otool -L` check + ad-hoc `codesign`), `macos-15-intel` (`x86_64`) CI/release matrix, native `x86_64` support + distro/library detection in `install-release.sh`, `--prerelease` on `gh release create`, and platform support matrix + signing/license docs in `README.md` / `INSTALLATION.md`.
+- **CI run [`51391751207`](https://github.com/yash1648/omawall/actions/runs/51391751207) on `feat/cross-platform-hardening` (`6eb51d7`)**: All 3 supported platforms passed (`linux` `3m46s`, `windows` `3m6s`, `macos` `arm64` `4m30s`). `macos-15-intel` (`x86_64`) was removed from CI/release workflows after run `51386396327` / `51384564656` confirmed Homebrew dropped macOS Intel `x86_64` bottles as of September 2026 (stalling builds for 34+ min); Intel macOS remains source-build-only.
+- **Clean CI installer smoke tests added to `.github/workflows/ci.yml`**:
+  - Linux: tarball extraction, `PREFIX` checkout `install.sh` / `uninstall.sh`, `omawall version`.
+  - Windows: silent `omawall-windows-x86_64-setup.exe` install with `C:\ffmpeg\bin` removed from `PATH`, Start Menu shortcut check, `omawall.exe version`, and silent `unins000.exe` removal check.
+  - macOS ARM64: `hdiutil attach` of `omawall-macos-arm64.dmg`, `codesign --verify --deep --strict`, `otool -L` check for zero `/opt/homebrew` or `/usr/local` paths, and `Omawall.app/Contents/MacOS/omawall version`.
+- **Manual testing checklist (Windows & macOS — not executable on Linux host)**:
+  1. Windows 10/11: Run `omawall-windows-x86_64-setup.exe` interactively, verify Start Menu launch, drag-and-drop video in `omawall gui`, `omawall status` showing `d3d11va` + `renderer=gl33` + `frame_transfer=gpu-to-cpu-upload`, Telemetry CPU%/Working Set, `autostart enable`, fullscreen pause, sleep/wake, and clean uninstall.
+  2. macOS (Apple Silicon): Mount `omawall-macos-arm64.dmg`, drag `Omawall.app` to `/Applications`, launch `Omawall.app`, verify no Homebrew dependency, `omawall status` showing `videotoolbox` + `renderer=gl33` + `frame_transfer=gpu-to-cpu-upload`, Telemetry CPU%/RSS, multi-monitor/Retina/Spaces, and `autostart enable`.
+
 ### 2026-12-18 — Initial implementation
 
 - Completed initial implementation phases.

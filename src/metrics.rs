@@ -261,6 +261,192 @@ pub fn sample(pid: u32, seconds: u64) -> Result<String> {
     Ok(out)
 }
 
+/// Non-blocking process resource snapshot for live GUI diagnostics.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveSnapshot {
+    pub cpu_pct: Option<f64>,
+    pub mem_label: &'static str,
+    pub mem_kib: Option<u64>,
+    pub pss_kib: Option<u64>,
+    pub ticks: u64,
+}
+
+#[cfg(target_os = "linux")]
+pub fn live_snapshot(pid: u32, prev: Option<(u64, Instant)>, now: Instant) -> Option<LiveSnapshot> {
+    let root = PathBuf::from(format!("/proc/{pid}"));
+    let stat_text = fs::read_to_string(root.join("stat")).ok()?;
+    let (_, ticks) = stat(&stat_text).ok()?;
+    let cpu_pct = prev.and_then(|(prev_ticks, prev_at)| {
+        let dt = now.saturating_duration_since(prev_at).as_secs_f64();
+        if dt < 0.05 {
+            return None;
+        }
+        // SAFETY: _SC_CLK_TCK is a standard POSIX sysconf query.
+        let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
+        Some(ticks.saturating_sub(prev_ticks) as f64 / hz / dt * 100.0)
+    });
+    let mem_kib = fs::read_to_string(root.join("status"))
+        .ok()
+        .and_then(|s| number(&s, "VmRSS"));
+    let pss_kib = fs::read_to_string(root.join("smaps_rollup"))
+        .ok()
+        .and_then(|s| number(&s, "Pss"));
+    Some(LiveSnapshot {
+        cpu_pct,
+        mem_label: "RSS",
+        mem_kib,
+        pss_kib,
+        ticks,
+    })
+}
+
+#[cfg(target_os = "windows")]
+pub fn live_snapshot(
+    pid: u32,
+    prev: Option<(u64, std::time::Instant)>,
+    now: std::time::Instant,
+) -> Option<LiveSnapshot> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, FILETIME},
+        System::{
+            ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
+            Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
+        },
+    };
+
+    fn ft_to_u64(ft: FILETIME) -> u64 {
+        ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
+    }
+
+    // SAFETY: OpenProcess returns a handle or null; closed before return.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+    let mut create: FILETIME = unsafe { std::mem::zeroed() };
+    let mut exit: FILETIME = unsafe { std::mem::zeroed() };
+    let mut kernel: FILETIME = unsafe { std::mem::zeroed() };
+    let mut user: FILETIME = unsafe { std::mem::zeroed() };
+    let ok_times =
+        unsafe { GetProcessTimes(handle, &mut create, &mut exit, &mut kernel, &mut user) };
+    let mut pmc: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let ok_mem = unsafe { K32GetProcessMemoryInfo(handle, &mut pmc, pmc.cb) };
+    unsafe { CloseHandle(handle) };
+    if ok_times == 0 {
+        return None;
+    }
+    let ticks = ft_to_u64(kernel).saturating_add(ft_to_u64(user));
+    let cpu_pct = prev.and_then(|(prev_ticks, prev_at)| {
+        let dt = now.saturating_duration_since(prev_at).as_secs_f64();
+        if dt < 0.05 {
+            return None;
+        }
+        // FILETIME is in 100-nanosecond intervals (1e-7 s).
+        Some(ticks.saturating_sub(prev_ticks) as f64 * 1e-7 / dt * 100.0)
+    });
+    let mem_kib = (ok_mem != 0).then_some((pmc.WorkingSetSize as u64) / 1024);
+    Some(LiveSnapshot {
+        cpu_pct,
+        mem_label: "Working Set",
+        mem_kib,
+        pss_kib: None,
+        ticks,
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub fn live_snapshot(
+    pid: u32,
+    prev: Option<(u64, std::time::Instant)>,
+    now: std::time::Instant,
+) -> Option<LiveSnapshot> {
+    use std::ffi::c_void;
+
+    const PROC_PIDTASKINFO: i32 = 4;
+
+    #[repr(C)]
+    struct ProcTaskInfo {
+        pti_virtual_size: u64,
+        pti_resident_size: u64,
+        pti_total_user: u64,
+        pti_total_system: u64,
+        pti_threads_user: u64,
+        pti_threads_system: u64,
+        pti_policy: i32,
+        pti_faults: i32,
+        pti_pageins: i32,
+        pti_cow_faults: i32,
+        pti_messages_sent: i32,
+        pti_messages_received: i32,
+        pti_syscalls_mach: i32,
+        pti_syscalls_unix: i32,
+        pti_csw: i32,
+        pti_threadnum: i32,
+        pti_numrunning: i32,
+        pti_priority: i32,
+    }
+
+    #[repr(C)]
+    struct MachTimebaseInfo {
+        numer: u32,
+        denom: u32,
+    }
+
+    unsafe extern "C" {
+        fn proc_pidinfo(
+            pid: i32,
+            flavor: i32,
+            arg: u64,
+            buffer: *mut c_void,
+            buffersize: i32,
+        ) -> i32;
+        fn mach_timebase_info(info: *mut MachTimebaseInfo) -> i32;
+    }
+
+    let mut info: ProcTaskInfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<ProcTaskInfo>() as i32;
+    let ret = unsafe {
+        proc_pidinfo(
+            pid as i32,
+            PROC_PIDTASKINFO,
+            0,
+            (&mut info as *mut ProcTaskInfo).cast(),
+            size,
+        )
+    };
+    if ret != size {
+        return None;
+    }
+    let mut tb = MachTimebaseInfo { numer: 1, denom: 1 };
+    unsafe { mach_timebase_info(&mut tb) };
+    let raw_ticks = info.pti_total_user.saturating_add(info.pti_total_system);
+    let ticks = raw_ticks.saturating_mul(u64::from(tb.numer)) / u64::from(tb.denom.max(1));
+    let cpu_pct = prev.and_then(|(prev_ticks, prev_at)| {
+        let dt = now.saturating_duration_since(prev_at).as_secs_f64();
+        if dt < 0.05 {
+            return None;
+        }
+        Some(ticks.saturating_sub(prev_ticks) as f64 * 1e-9 / dt * 100.0)
+    });
+    Some(LiveSnapshot {
+        cpu_pct,
+        mem_label: "RSS",
+        mem_kib: Some(info.pti_resident_size / 1024),
+        pss_kib: None,
+        ticks,
+    })
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+pub fn live_snapshot(
+    _pid: u32,
+    _prev: Option<(u64, std::time::Instant)>,
+    _now: std::time::Instant,
+) -> Option<LiveSnapshot> {
+    None
+}
+
 /// Process sampling is Linux-only (`/proc` and `/sys/bus/pci/devices`).
 #[cfg(not(target_os = "linux"))]
 pub fn sample(_pid: u32, _seconds: u64) -> Result<String> {
@@ -293,5 +479,17 @@ mod tests {
         assert_eq!(after.deltas(&before)["gfx"], 40);
         after.add("drm-client-id: 3\ndrm-resident-vram: 2 MiB");
         assert_eq!(after.vram.values().sum::<u64>(), 2080);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn live_snapshot_reads_current_process() {
+        let now = Instant::now();
+        let snap = live_snapshot(std::process::id(), None, now).expect("procfs readable");
+        assert!(snap.mem_kib.is_some_and(|v| v > 0));
+        let later = now + Duration::from_millis(100);
+        let snap2 = live_snapshot(std::process::id(), Some((snap.ticks, now)), later)
+            .expect("procfs readable");
+        assert!(snap2.cpu_pct.is_some());
     }
 }
