@@ -18,8 +18,8 @@ use std::{
 /// else (procedural shaders) stays per-screen.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum GroupKey {
-    Shared(String, Option<PathBuf>, bool, bool),
-    Own(u32, String, Option<PathBuf>, bool, bool),
+    Shared(String, Option<PathBuf>, bool, bool, bool),
+    Own(u32, String, Option<PathBuf>, bool, bool, bool),
 }
 struct Group {
     player: Playback,
@@ -388,11 +388,8 @@ impl Session {
                 ten_bit,
             )?);
         }
-        let node_owned: Option<PathBuf> = if c.hardware_acceleration {
-            self.node.clone()
-        } else {
-            None
-        };
+        let hwaccel = c.hardware_acceleration;
+        let node_owned: Option<PathBuf> = if hwaccel { self.node.clone() } else { None };
         let nvdec_owned = c.nvdec_enabled();
         let audio_owned = c.audio;
         let ext = Path::new(path)
@@ -407,6 +404,7 @@ impl Session {
             GroupKey::Shared(
                 path.to_string(),
                 node_owned.clone(),
+                hwaccel,
                 nvdec_owned,
                 audio_owned,
             )
@@ -415,6 +413,7 @@ impl Session {
                 id,
                 path.to_string(),
                 node_owned.clone(),
+                hwaccel,
                 nvdec_owned,
                 audio_owned,
             )
@@ -427,7 +426,13 @@ impl Session {
             if let std::collections::hash_map::Entry::Vacant(slot) = self.groups.entry(key.clone())
             {
                 slot.insert(Group {
-                    player: Playback::open(path, node_owned.as_deref(), nvdec_owned, audio_owned)?,
+                    player: Playback::open(
+                        path,
+                        node_owned.as_deref(),
+                        hwaccel,
+                        nvdec_owned,
+                        audio_owned,
+                    )?,
                     presented: HashMap::new(),
                     adaptive: Adaptive::default(),
                 });
@@ -440,7 +445,13 @@ impl Session {
         let media = &mut group.player;
         if media.released {
             screen.window.bind()?;
-            media.reload(path, node_owned.as_deref(), nvdec_owned, audio_owned)?;
+            media.reload(
+                path,
+                node_owned.as_deref(),
+                hwaccel,
+                nvdec_owned,
+                audio_owned,
+            )?;
             group.presented.clear();
             screen.released = false;
         }
@@ -448,7 +459,13 @@ impl Session {
             // Still image already presented (and dropped) for other members;
             // this screen has no copy. Reopen once to serve it.
             screen.window.bind()?;
-            *media = Playback::open(path, node_owned.as_deref(), nvdec_owned, audio_owned)?;
+            *media = Playback::open(
+                path,
+                node_owned.as_deref(),
+                hwaccel,
+                nvdec_owned,
+                audio_owned,
+            )?;
             group.presented.clear();
         }
         // Point the surface color description at the source's transfer (HDR
@@ -482,7 +499,7 @@ impl Session {
             let reason = format!("DMA-BUF import unavailable: {e:#}; software decode");
             eprintln!("{reason}");
             screen.error = Some(reason);
-            *media = Playback::open(path, None, false, audio_owned)?;
+            *media = Playback::open(path, None, false, false, audio_owned)?;
             fell_back = true;
             media.present(&mut screen.renderer, w, h, c, true)?;
         }
@@ -566,9 +583,14 @@ impl Session {
                 } else {
                     "off".to_string()
                 };
+                let renderer = if cfg!(target_os = "linux") {
+                    "gles3"
+                } else {
+                    "gl33"
+                };
                 let _ = write!(
                     result,
-                    "{} hdr={} audio={} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} adaptive_fps={} {}",
+                    "{} hdr={} audio={} source={}x{} frames={} late_8ms={} skipped={} submit_us={} paused={} released={} shared={} adaptive_fps={} renderer={} frame_transfer={} {}",
                     m.backend,
                     t.renderer.transfer,
                     m.audio_state(),
@@ -582,6 +604,8 @@ impl Session {
                     m.released,
                     shared,
                     adaptive_fps,
+                    renderer,
+                    m.frame_transfer(),
                     t.error.as_deref().unwrap_or("")
                 );
                 if let Some(t) = &o.timings {

@@ -316,6 +316,16 @@ Explicit user approval required:
 
 ## 12. Session history
 
+### 2026-12-23 — Cross-platform hwaccel, GUI diagnostics/drag-drop, and installers
+
+- **Hardware decoding (`src/decoder.rs`, `src/playback.rs`, `src/engine.rs`)**: Added **D3D11VA** (`AV_HWDEVICE_TYPE_D3D11VA`, `d3d11va`) on Windows and **VideoToolbox** (`AV_HWDEVICE_TYPE_VIDEOTOOLBOX`, `videotoolbox`) on macOS via unified `download_hwframe` (`av_hwframe_transfer_data`) with software fallback, gated on `hardware_acceleration` (passed explicitly via `GroupKey`). Exposed `renderer=` (`gles3`/`gl33`) and `frame_transfer=` (`zero-copy-dmabuf`/`gpu-to-cpu-upload`/`cpu-upload`/`gpu-shader`) in `omawall status`. Linux VA-API DRM PRIME zero-copy and opt-in NVDEC are preserved unchanged.
+- **GUI diagnostics & drag-and-drop (`src/metrics.rs`, `src/gui/app.rs`, `src/gui/windows.rs`, `Cargo.toml`)**: Added non-blocking `metrics::live_snapshot` (CPU% + `RSS`/`PSS` on Linux, `Working Set` via `K32GetProcessMemoryInfo` on Windows, `RSS` via `proc_pidinfo` on macOS) displayed in the Telemetry tab without conflating OS memory metrics. Added `HostEvent::DropFile` in `App` wired to `DragAcceptFiles`/`WM_DROPFILES` on Windows.
+- **Installers & CI (`.github/workflows/ci.yml`, `.github/workflows/release.yml`, `packaging/windows/omawall.iss`, `packaging/macos/make-dmg.sh`, `scripts/install-release.sh`)**: Added Inno Setup per-user Windows installer (`omawall-windows-x86_64-setup.exe`, optional `PATH` task), macOS `Omawall.app` + `.dmg` builder (with Homebrew FFmpeg check), `macos-15-intel` (`x86_64`) CI/release matrix, native `x86_64` support + distro/library detection in `install-release.sh`, `--prerelease` on `gh release create`, and platform support matrix + signing/license docs in `README.md` / `INSTALLATION.md`.
+- **Manual testing checklist (Windows & macOS — not executable on Linux host)**:
+  1. Push branch/PR to trigger `.github/workflows/ci.yml` across `archlinux:latest`, `windows-latest`, `macos-latest` (`arm64`), and `macos-15-intel` (`x86_64`).
+  2. Windows 10/11: Run `omawall-windows-x86_64-setup.exe` (test optional `PATH`, Start Menu launch, drag-and-drop video in `omawall gui`, `status` showing `d3d11va` + `frame_transfer=gpu-to-cpu-upload`, Telemetry CPU%/Working Set, `autostart enable`, fullscreen pause, sleep/wake, uninstall).
+  3. macOS (Apple Silicon & Intel): Mount `.dmg`, drag `Omawall.app` to `/Applications`, clear quarantine (`xattr -d com.apple.quarantine`), verify `brew install ffmpeg` check, `status` showing `videotoolbox` + `frame_transfer=gpu-to-cpu-upload`, Telemetry CPU%/RSS, multi-monitor/Retina/Spaces, `autostart enable`.
+
 ### 2026-12-18 — Initial implementation
 
 - Completed initial implementation phases.

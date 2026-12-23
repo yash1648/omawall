@@ -58,7 +58,7 @@
 
 ## 🚀 Quick start
 
-**1. Install** *(prebuilt release with SHA256 verification; see [INSTALLATION.md](INSTALLATION.md) for manual binaries, Arch `packaging/`, and building from source)*:
+**1. Install** *(no Rust/Clang needed — see [INSTALLATION.md](INSTALLATION.md) for Windows `.exe` installer, macOS `.dmg`, Arch `packaging/`, and building from source)*:
 
 ```sh
 # Linux & macOS
@@ -66,7 +66,7 @@ curl -fsSL https://raw.githubusercontent.com/yash1648/omawall/main/scripts/insta
 ```
 
 ```powershell
-# Windows (PowerShell)
+# Windows (PowerShell) — or download omawall-windows-x86_64-setup.exe from Releases
 irm https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install.ps1 | iex
 ```
 
@@ -76,6 +76,15 @@ irm https://raw.githubusercontent.com/yash1648/omawall/main/scripts/install.ps1 
 omawall gui                 # visual browser & settings (or `omawall setup` for CLI)
 omawall autostart enable    # optional: start automatically on login
 ```
+
+### Platform support matrix
+
+| Platform | Implemented | Build verified | Installer verified | Runtime verified | Unsupported / caveats |
+|---|---|---|---|---|---|
+| **Linux (Wayland / Omarchy / Hyprland)** | ✅ | ✅ CI + local | ✅ `install-release.sh` + `PKGBUILD` | ✅ Live Omarchy + private Sway | No ICC/SDR gamut management; HDR passthrough unverified on HDR panel |
+| **Linux (X11 fallback)** | ✅ (`dlopen`) | ✅ CI + local | ✅ `install-release.sh` | ⚠️ Untested on live X11 | Fallback only when `WAYLAND_DISPLAY` is unset |
+| **Windows 10/11 (`x86_64`)** | ✅ (`WorkerW` + WGL + `D3D11VA`) | ✅ `windows-latest` CI *(pre-hardening)* | ⚠️ `setup.exe` / `install.ps1` unverified | ⚠️ Not yet tested on physical Windows | `D3D11VA` transfers to system RAM (no `WGL_NV_DX_interop2` zero-copy); unsigned (`SmartScreen` prompt) |
+| **macOS (`arm64` & `x86_64`)** | ✅ (`NSWindow` + `NSOpenGL` + `VideoToolbox`) | ✅ `macos-latest` (`arm64`) CI *(pre-hardening)*; `x86_64` added | ⚠️ `.dmg` / `install-release.sh` unverified | ⚠️ Not yet tested on physical macOS | `VideoToolbox` transfers to system RAM (no `IOSurface` zero-copy); unsigned & un-notarized; requires Homebrew `ffmpeg` |
 
 **3. Verify + observe:**
 

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     config::{self, Config, Profile},
-    ipc,
+    ipc, metrics,
 };
 use anyhow::Result;
 use std::{
@@ -58,12 +58,29 @@ pub enum Key {
 /// Platform-independent window and input events delivered by a GUI host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostEvent {
-    Resize { width: i32, height: i32 },
-    PointerMove { x: i32, y: i32 },
+    Resize {
+        width: i32,
+        height: i32,
+    },
+    PointerMove {
+        x: i32,
+        y: i32,
+    },
     PointerLeave,
-    PointerDown { x: i32, y: i32 },
-    Scroll { delta_y: i32 },
-    KeyDown { key: Key },
+    PointerDown {
+        x: i32,
+        y: i32,
+    },
+    Scroll {
+        delta_y: i32,
+    },
+    KeyDown {
+        key: Key,
+    },
+    #[allow(dead_code)]
+    DropFile {
+        path: PathBuf,
+    },
     CloseRequested,
 }
 
@@ -198,6 +215,7 @@ struct EngineStatus {
     paused: bool,
     handoff: bool,
     blocked_by: Option<String>,
+    live: Option<metrics::LiveSnapshot>,
     outputs: Vec<OutputTelemetry>,
 }
 
@@ -245,6 +263,7 @@ pub struct App {
     toast: String,
     toast_is_err: bool,
     last_poll: Instant,
+    prev_cpu_sample: Option<(u32, u64, Instant)>,
 }
 
 impl App {
@@ -282,6 +301,7 @@ impl App {
             toast: String::new(),
             toast_is_err: false,
             last_poll: Instant::now(),
+            prev_cpu_sample: None,
         };
         app.refresh_wallpapers();
         app.refresh_status(host);
@@ -381,6 +401,7 @@ impl App {
                 }
             }
             HostEvent::KeyDown { key } => self.handle_key(key),
+            HostEvent::DropFile { path } => self.handle_drop_file(path, host),
             HostEvent::CloseRequested => self.quit = true,
         }
 
@@ -487,45 +508,41 @@ impl App {
             if !self.thumbs.contains_key(&p) {
                 self.loader.request(p.clone());
             }
-            let name = p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let ext = p
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(str::to_ascii_uppercase)
-                .unwrap_or_else(|| "FILE".into());
-            let kind = match ext.as_str() {
-                "MP4" | "MKV" | "WEBM" | "M4V" => MediaKind::Video,
-                "GIF" => MediaKind::Animated,
-                _ => MediaKind::Image,
-            };
-            let folder = p.parent().map(Path::to_path_buf).unwrap_or_default();
-            let folder_label = folder
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "/".into());
-            let meta = fs::metadata(&p).ok();
-            let size_bytes = meta.as_ref().map_or(0, |m| m.len());
-            let mtime_secs = meta
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_secs());
-            items.push(WallpaperItem {
-                path: p,
-                name_lower: name.to_ascii_lowercase(),
-                name,
-                ext,
-                kind,
-                folder,
-                folder_label,
-                size_bytes,
-                mtime_secs,
-            });
+            items.push(item_from_path(p));
         }
         self.all_items = items;
         self.dirty = true;
+    }
+
+    fn handle_drop_file(&mut self, path: PathBuf, host: &dyn GuiHost) {
+        if !path.is_file() {
+            self.set_toast(format!("Not a file: {}", path.display()), true);
+            return;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        let supported = matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "mp4" | "mkv" | "webm" | "m4v"
+        ) || (cfg!(feature = "procedural") && ext == "owshader");
+        if !supported {
+            self.set_toast(format!("Unsupported media: {}", path.display()), true);
+            return;
+        }
+        let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if !self
+            .all_items
+            .iter()
+            .any(|i| i.path == path || i.path.canonicalize().ok().as_ref() == Some(&canon))
+        {
+            self.loader.request(path.clone());
+            self.all_items.insert(0, item_from_path(path.clone()));
+        }
+        self.tab = Tab::Wallpapers;
+        self.handle_action(HitAction::SetWallpaper(path), host);
     }
 
     fn filtered_items(&self) -> Vec<&WallpaperItem> {
@@ -606,6 +623,19 @@ impl App {
             && !self.monitors.iter().any(|m| m == sel)
         {
             self.selected_monitor = None;
+        }
+        if let Some(pid) = st.pid {
+            let now = Instant::now();
+            let prev = self
+                .prev_cpu_sample
+                .filter(|(p, _, _)| *p == pid)
+                .map(|(_, ticks, at)| (ticks, at));
+            if let Some(snap) = metrics::live_snapshot(pid, prev, now) {
+                self.prev_cpu_sample = Some((pid, snap.ticks, now));
+                st.live = Some(snap);
+            }
+        } else {
+            self.prev_cpu_sample = None;
         }
         self.status = st;
         self.last_poll = Instant::now();
@@ -1650,7 +1680,7 @@ impl App {
     fn render_telemetry(&mut self, top: i32) {
         let mut y = top + 20;
         let w = self.width;
-        let sys_r = Rect::new(24, y, w - 48, 96);
+        let sys_r = Rect::new(24, y, w - 48, 120);
         self.canvas.fill_rounded_rect(sys_r, 10, CARD);
         self.canvas.stroke_rounded_rect(sys_r, 10, BORDER);
         self.canvas
@@ -1674,7 +1704,31 @@ impl App {
         );
         self.canvas
             .draw_text_clipped(40, y + 38, w - 80, &line1, TEXT, 1);
+        let cpu = self
+            .status
+            .live
+            .and_then(|s| s.cpu_pct)
+            .map_or_else(|| "-".into(), |c| format!("{c:.2}%"));
+        let mem_label = self.status.live.map_or("Mem", |s| s.mem_label);
+        let mem = self
+            .status
+            .live
+            .and_then(|s| s.mem_kib)
+            .map_or_else(|| "-".into(), |k| format!("{:.1} MiB", k as f64 / 1024.0));
+        let pss_part = self
+            .status
+            .live
+            .and_then(|s| s.pss_kib)
+            .map_or_else(String::new, |k| {
+                format!("   PSS: {:.1} MiB", k as f64 / 1024.0)
+            });
         let line2 = format!(
+            "CPU (1 core): {cpu}   {mem_label}: {mem}{pss_part}   hwaccel={}",
+            self.config.hardware_acceleration
+        );
+        self.canvas
+            .draw_text_clipped(40, y + 62, w - 80, &line2, TEXT, 1);
+        let line3 = format!(
             "AMD: {:?}   NVIDIA: {:?} (nvdec={})   Default: {}",
             config::amd_node(),
             config::nvidia_node(),
@@ -1682,9 +1736,9 @@ impl App {
             self.config.wallpaper.as_deref().unwrap_or("none")
         );
         self.canvas
-            .draw_text_clipped(40, y + 62, w - 80, &line2, MUTED, 1);
+            .draw_text_clipped(40, y + 86, w - 80, &line3, MUTED, 1);
 
-        y += 114;
+        y += 138;
         self.canvas.draw_text(24, y, "Outputs", TEXT, 1);
         y += 26;
         if self.status.outputs.is_empty() {
@@ -1708,6 +1762,45 @@ impl App {
                 .draw_text_clipped(40, y + 38, w - 80, &o.fields, TEXT, 1);
             y += 84;
         }
+    }
+}
+
+fn item_from_path(p: PathBuf) -> WallpaperItem {
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_uppercase)
+        .unwrap_or_else(|| "FILE".into());
+    let kind = match ext.as_str() {
+        "MP4" | "MKV" | "WEBM" | "M4V" => MediaKind::Video,
+        "GIF" => MediaKind::Animated,
+        _ => MediaKind::Image,
+    };
+    let folder = p.parent().map(Path::to_path_buf).unwrap_or_default();
+    let folder_label = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "/".into());
+    let meta = fs::metadata(&p).ok();
+    let size_bytes = meta.as_ref().map_or(0, |m| m.len());
+    let mtime_secs = meta
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    WallpaperItem {
+        path: p,
+        name_lower: name.to_ascii_lowercase(),
+        name,
+        ext,
+        kind,
+        folder,
+        folder_label,
+        size_bytes,
+        mtime_secs,
     }
 }
 
@@ -1830,4 +1923,36 @@ fn persist_config(c: &Config) -> Result<PathBuf> {
         s
     })?;
     Ok(loc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct TestHost;
+    impl GuiHost for TestHost {}
+
+    #[test]
+    fn drop_file_rejects_non_media_and_missing() -> Result<()> {
+        let loader = ThumbLoader::spawn()?;
+        let host = TestHost;
+        let mut app = App::new(loader, &host);
+
+        app.handle_event(
+            HostEvent::DropFile {
+                path: PathBuf::from("/nonexistent/omawall-missing.mp4"),
+            },
+            &host,
+        );
+        assert!(app.toast_is_err);
+        assert!(app.toast.contains("Not a file"));
+
+        let txt = std::env::temp_dir().join(format!("omawall-drop-{}.txt", std::process::id()));
+        std::fs::write(&txt, b"hello")?;
+        app.handle_event(HostEvent::DropFile { path: txt.clone() }, &host);
+        let _ = std::fs::remove_file(&txt);
+        assert!(app.toast_is_err);
+        assert!(app.toast.contains("Unsupported media"));
+        Ok(())
+    }
 }

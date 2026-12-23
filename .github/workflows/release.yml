@@ -69,13 +69,25 @@ jobs:
           Copy-Item target/release/omawall.exe dist/win-stage/
           Copy-Item C:\ffmpeg\bin\*.dll dist/win-stage/
           Compress-Archive -Path dist/win-stage/* -DestinationPath dist/omawall-windows-x86_64.zip -Force
+          $ver = "${GITHUB_REF_NAME}".TrimStart('v')
+          if (-not $ver) { $ver = "0.3.0" }
+          iscc "/DVersion=$ver" "/DStageDir=dist/win-stage" "/DOutDir=dist" packaging/windows/omawall.iss
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: dist/omawall-windows-x86_64.zip
+          path: |
+            dist/omawall-windows-x86_64.zip
+            dist/omawall-windows-x86_64-setup.exe
 
   build-macos:
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -91,11 +103,15 @@ jobs:
       - name: Package macOS artifact
         run: |
           mkdir -p dist
-          tar -C target/release -czf dist/omawall-macos-arm64.tar.gz omawall
+          tar -C target/release -czf "dist/omawall-macos-${{ matrix.arch }}.tar.gz" omawall
+          VER="${GITHUB_REF_NAME#v}"
+          bash packaging/macos/make-dmg.sh target/release/omawall "${VER:-0.3.0}" "dist/omawall-macos-${{ matrix.arch }}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-macos
-          path: dist/omawall-macos-arm64.tar.gz
+          name: release-macos-${{ matrix.arch }}
+          path: |
+            dist/omawall-macos-${{ matrix.arch }}.tar.gz
+            dist/omawall-macos-${{ matrix.arch }}.dmg
 
   publish:
     needs: [build-linux, build-windows, build-macos]
@@ -109,17 +125,30 @@ jobs:
       - name: Generate SHA256SUMS
         run: |
           cd release-assets
-          sha256sum omawall omawall-linux-x86_64.tar.gz omawall-windows-x86_64.zip omawall-macos-arm64.tar.gz > SHA256SUMS
+          sha256sum \
+            omawall \
+            omawall-linux-x86_64.tar.gz \
+            omawall-windows-x86_64.zip \
+            omawall-windows-x86_64-setup.exe \
+            omawall-macos-arm64.tar.gz \
+            omawall-macos-arm64.dmg \
+            omawall-macos-x86_64.tar.gz \
+            omawall-macos-x86_64.dmg > SHA256SUMS
           cat SHA256SUMS
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release (pre-release until all platforms are runtime-verified)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" \
+            --prerelease \
             --title "Omawall ${GITHUB_REF_NAME}" \
             --generate-notes \
             release-assets/omawall \
             release-assets/omawall-linux-x86_64.tar.gz \
             release-assets/omawall-windows-x86_64.zip \
+            release-assets/omawall-windows-x86_64-setup.exe \
             release-assets/omawall-macos-arm64.tar.gz \
+            release-assets/omawall-macos-arm64.dmg \
+            release-assets/omawall-macos-x86_64.tar.gz \
+            release-assets/omawall-macos-x86_64.dmg \
             release-assets/SHA256SUMS

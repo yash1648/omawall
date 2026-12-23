@@ -22,6 +22,10 @@ const MAX_PIXELS: i64 = 8192 * 4320;
 const VAAPI: AVPixelFormat = AVPixelFormat_AV_PIX_FMT_VAAPI;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 const CUDA: AVPixelFormat = AVPixelFormat_AV_PIX_FMT_CUDA;
+#[cfg(target_os = "windows")]
+const D3D11: AVPixelFormat = AVPixelFormat_AV_PIX_FMT_D3D11;
+#[cfg(target_os = "macos")]
+const VIDEOTOOLBOX: AVPixelFormat = AVPixelFormat_AV_PIX_FMT_VIDEOTOOLBOX;
 #[cfg(unix)]
 const EAGAIN: i32 = libc::EAGAIN;
 #[cfg(not(unix))]
@@ -88,13 +92,16 @@ impl Frame {
         Ok(mapped)
     }
 
-    /// Download an NVDEC (CUDA) hardware frame to system memory. The format
-    /// becomes the hwframes context's software format (NV12/P010), which the
-    /// existing software upload path already handles. No zero-copy claim:
-    /// this is a GPU->system copy, still offloading decode from the CPU.
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    fn download_cuda(self) -> Result<Self> {
-        ensure!(self.raw().format == CUDA, "decoder did not select CUDA");
+    /// Download a hardware-decoded frame (CUDA/NVDEC, D3D11VA, or VideoToolbox)
+    /// to system memory. The format becomes the hwframes context's software
+    /// format (NV12/P010), which the existing software upload path handles.
+    /// This offloads decode from the CPU without claiming zero-copy GPU import.
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+    fn download_hwframe(self, expected: AVPixelFormat, label: &str) -> Result<Self> {
+        ensure!(
+            self.raw().format == expected,
+            "decoder did not select {label}"
+        );
         let mut copy = Self::new()?;
         // SAFETY: the destination is empty. Transfer allocates its planes
         // and copies its format/dimensions; copy_props then carries the
@@ -102,7 +109,7 @@ impl Frame {
         unsafe {
             check(
                 av_hwframe_transfer_data(copy.ptr, self.ptr, 0),
-                "downloading CUDA frame to system memory",
+                &format!("downloading {label} frame to system memory"),
             )?;
             let (format, width, height) =
                 ((*copy.ptr).format, (*copy.ptr).width, (*copy.ptr).height);
@@ -126,16 +133,13 @@ impl Drop for Frame {
     }
 }
 
-#[cfg(target_os = "linux")]
-unsafe extern "C" fn choose_vaapi(
-    _: *mut AVCodecContext,
-    mut formats: *const AVPixelFormat,
-) -> AVPixelFormat {
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
+unsafe fn pick_pix_fmt(mut formats: *const AVPixelFormat, target: AVPixelFormat) -> AVPixelFormat {
     // SAFETY: get_format receives an AV_PIX_FMT_NONE-terminated list from libavcodec.
     unsafe {
         while *formats != AVPixelFormat_AV_PIX_FMT_NONE {
-            if *formats == VAAPI {
-                return VAAPI;
+            if *formats == target {
+                return target;
             }
             formats = formats.add(1);
         }
@@ -143,21 +147,36 @@ unsafe extern "C" fn choose_vaapi(
     AVPixelFormat_AV_PIX_FMT_NONE
 }
 
+#[cfg(target_os = "linux")]
+unsafe extern "C" fn choose_vaapi(
+    _: *mut AVCodecContext,
+    formats: *const AVPixelFormat,
+) -> AVPixelFormat {
+    unsafe { pick_pix_fmt(formats, VAAPI) }
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 unsafe extern "C" fn choose_cuda(
     _: *mut AVCodecContext,
-    mut formats: *const AVPixelFormat,
+    formats: *const AVPixelFormat,
 ) -> AVPixelFormat {
-    // SAFETY: get_format receives an AV_PIX_FMT_NONE-terminated list from libavcodec.
-    unsafe {
-        while *formats != AVPixelFormat_AV_PIX_FMT_NONE {
-            if *formats == CUDA {
-                return CUDA;
-            }
-            formats = formats.add(1);
-        }
-    }
-    AVPixelFormat_AV_PIX_FMT_NONE
+    unsafe { pick_pix_fmt(formats, CUDA) }
+}
+
+#[cfg(target_os = "windows")]
+unsafe extern "C" fn choose_d3d11(
+    _: *mut AVCodecContext,
+    formats: *const AVPixelFormat,
+) -> AVPixelFormat {
+    unsafe { pick_pix_fmt(formats, D3D11) }
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" fn choose_videotoolbox(
+    _: *mut AVCodecContext,
+    formats: *const AVPixelFormat,
+) -> AVPixelFormat {
+    unsafe { pick_pix_fmt(formats, VIDEOTOOLBOX) }
 }
 
 unsafe extern "C" fn deny_open(
@@ -303,6 +322,10 @@ enum HwInit<'a> {
     Vaapi(&'a Path),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     Cuda,
+    #[cfg(target_os = "windows")]
+    D3D11va,
+    #[cfg(target_os = "macos")]
+    VideoToolbox,
     #[allow(dead_code)]
     #[cfg(not(target_os = "linux"))]
     Phantom(std::marker::PhantomData<&'a Path>),
@@ -324,7 +347,13 @@ impl Drop for Decoder {
 }
 
 impl Decoder {
-    pub fn open(path: &Path, device: Option<&Path>, nvdec: bool, audio: bool) -> Result<Self> {
+    pub fn open(
+        path: &Path,
+        device: Option<&Path>,
+        hwaccel: bool,
+        nvdec: bool,
+        audio: bool,
+    ) -> Result<Self> {
         #[cfg(unix)]
         let file = File::options()
             .read(true)
@@ -340,9 +369,9 @@ impl Decoder {
         );
         // Explicit opt-in only: this is the one place a CUDA context may be
         // created (which can power on the discrete GPU). Auto/AMD mode never
-        // reaches it. Any failure falls back through VA-API to software.
+        // reaches it. Any failure falls back through platform hwaccel to software.
         #[cfg(any(target_os = "linux", target_os = "windows"))]
-        if nvdec {
+        if hwaccel && nvdec {
             match Self::init(path, &file, HwInit::Cuda, audio) {
                 Ok(decoder) => return Ok(decoder),
                 Err(err) => eprintln!("NVDEC: {err:#}; retrying without NVDEC"),
@@ -351,7 +380,7 @@ impl Decoder {
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let _ = nvdec;
         #[cfg(target_os = "linux")]
-        if let Some(node) = device {
+        if hwaccel && let Some(node) = device {
             match Self::init(path, &file, HwInit::Vaapi(node), audio) {
                 Ok(decoder) => return Ok(decoder),
                 Err(err) => eprintln!("VAAPI {}: {err:#}; retrying in software", node.display()),
@@ -359,6 +388,20 @@ impl Decoder {
         }
         #[cfg(not(target_os = "linux"))]
         let _ = device;
+        #[cfg(target_os = "windows")]
+        if hwaccel {
+            match Self::init(path, &file, HwInit::D3D11va, audio) {
+                Ok(decoder) => return Ok(decoder),
+                Err(err) => eprintln!("D3D11VA: {err:#}; retrying in software"),
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if hwaccel {
+            match Self::init(path, &file, HwInit::VideoToolbox, audio) {
+                Ok(decoder) => return Ok(decoder),
+                Err(err) => eprintln!("VideoToolbox: {err:#}; retrying in software"),
+            }
+        }
         Self::init(path, &file, HwInit::None, audio)
     }
 
@@ -487,6 +530,34 @@ impl Decoder {
                         "opening CUDA device for NVDEC",
                     )?;
                     (*d.codec).get_format = Some(choose_cuda);
+                }
+                #[cfg(target_os = "windows")]
+                HwInit::D3D11va => {
+                    check(
+                        av_hwdevice_ctx_create(
+                            &mut (*d.codec).hw_device_ctx,
+                            AVHWDeviceType_AV_HWDEVICE_TYPE_D3D11VA,
+                            null(),
+                            null_mut(),
+                            0,
+                        ),
+                        "opening D3D11VA device",
+                    )?;
+                    (*d.codec).get_format = Some(choose_d3d11);
+                }
+                #[cfg(target_os = "macos")]
+                HwInit::VideoToolbox => {
+                    check(
+                        av_hwdevice_ctx_create(
+                            &mut (*d.codec).hw_device_ctx,
+                            AVHWDeviceType_AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+                            null(),
+                            null_mut(),
+                            0,
+                        ),
+                        "opening VideoToolbox device",
+                    )?;
+                    (*d.codec).get_format = Some(choose_videotoolbox);
                 }
                 HwInit::None => {}
                 #[cfg(not(target_os = "linux"))]
@@ -800,10 +871,30 @@ impl Decoder {
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if frame.raw().format == CUDA {
             self.nvdec_active = true;
-            let frame = frame.download_cuda()?;
+            let frame = frame.download_hwframe(CUDA, "CUDA")?;
             ensure!(
                 supported(frame.raw().format),
                 "unsupported NVDEC download format {}",
+                frame.raw().format
+            );
+            return Ok(frame);
+        }
+        #[cfg(target_os = "windows")]
+        if frame.raw().format == D3D11 {
+            let frame = frame.download_hwframe(D3D11, "D3D11VA")?;
+            ensure!(
+                supported(frame.raw().format),
+                "unsupported D3D11VA download format {}",
+                frame.raw().format
+            );
+            return Ok(frame);
+        }
+        #[cfg(target_os = "macos")]
+        if frame.raw().format == VIDEOTOOLBOX {
+            let frame = frame.download_hwframe(VIDEOTOOLBOX, "VideoToolbox")?;
+            ensure!(
+                supported(frame.raw().format),
+                "unsupported VideoToolbox download format {}",
                 frame.raw().format
             );
             return Ok(frame);
@@ -855,7 +946,7 @@ mod tests {
 
     #[test]
     fn refuses_non_regular_input_and_rgb() {
-        assert!(Decoder::open(Path::new("/dev/null"), None, false, false).is_err());
+        assert!(Decoder::open(Path::new("/dev/null"), None, false, false, false).is_err());
         assert!(!supported(AVPixelFormat_AV_PIX_FMT_RGB24));
         assert!(supported(AVPixelFormat_AV_PIX_FMT_P010LE));
     }

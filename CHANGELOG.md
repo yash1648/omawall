@@ -13,6 +13,13 @@ All notable changes to Omawall. Format follows [Keep a Changelog](https://keepac
 
 ## [Unreleased]
 
+### Added
+
+- **Cross-platform hardware decode (`D3D11VA` & `VideoToolbox`)**: Added `D3D11VA` (`d3d11va`) on Windows and `VideoToolbox` (`videotoolbox`) on macOS via `av_hwframe_transfer_data` with software fallback, gated on `hardware_acceleration`.
+- **Diagnostics & telemetry**: Exposed `renderer=` (`gles3`/`gl33`) and `frame_transfer=` (`zero-copy-dmabuf`/`gpu-to-cpu-upload`/`cpu-upload`/`gpu-shader`) in `omawall status`; added non-blocking live CPU% and OS-native memory (`RSS` + `PSS` on Linux, `Working Set` on Windows, `RSS` on macOS) in the GUI Telemetry tab.
+- **GUI drag-and-drop**: Added `HostEvent::DropFile` in `App` and wired `WM_DROPFILES` on Windows.
+- **Installers & CI**: Added Inno Setup per-user Windows installer (`packaging/windows/omawall.iss` with optional `PATH` task), macOS `Omawall.app` + `.dmg` builder (`packaging/macos/make-dmg.sh`), Linux runtime library/distro detection in `scripts/install-release.sh`, `macos-15-intel` (`x86_64`) CI/release matrix, and `--prerelease` release publishing.
+
 ## [0.3.0] — 2026-12-19
 
 ### Added
