@@ -74,6 +74,16 @@ jobs:
         run: cargo build --locked --release
       - name: Release build (all features)
         run: cargo build --locked --release --all-features
+      - name: Verify Inno Setup installer build
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/win-stage | Out-Null
+          Copy-Item target/release/omawall.exe dist/win-stage/
+          Copy-Item C:\ffmpeg\bin\*.dll dist/win-stage/
+          iscc "/DVersion=0.3.0" "/DStageDir=dist/win-stage" "/DOutDir=dist" packaging/windows/omawall.iss
+          if (-not (Test-Path "dist/omawall-windows-x86_64-setup.exe")) {
+            throw "Windows setup.exe was not generated"
+          }
 
   macos:
     strategy:
@@ -108,3 +118,8 @@ jobs:
         run: cargo build --locked --release
       - name: Release build (all features)
         run: cargo build --locked --release --all-features
+      - name: Verify self-contained macOS DMG build
+        run: |
+          mkdir -p dist
+          bash packaging/macos/make-dmg.sh target/release/omawall 0.3.0 "dist/omawall-macos-${{ matrix.arch }}.dmg"
+          test -s "dist/omawall-macos-${{ matrix.arch }}.dmg"
