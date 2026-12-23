@@ -68,6 +68,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/win-stage | Out-Null
           Copy-Item target/release/omawall.exe dist/win-stage/
           Copy-Item C:\ffmpeg\bin\*.dll dist/win-stage/
+          Copy-Item LICENSE dist/win-stage/
+          Copy-Item THIRD_PARTY_LICENSES.md dist/win-stage/
           Compress-Archive -Path dist/win-stage/* -DestinationPath dist/omawall-windows-x86_64.zip -Force
           $ver = "${GITHUB_REF_NAME}".TrimStart('v')
           if (-not $ver) { $ver = "0.3.0" }
@@ -117,6 +119,7 @@ jobs:
           merge-multiple: true
       - name: Generate SHA256SUMS
         run: |
+          cp LICENSE THIRD_PARTY_LICENSES.md release-assets/
           cd release-assets
           sha256sum \
             omawall \
@@ -124,7 +127,9 @@ jobs:
             omawall-windows-x86_64.zip \
             omawall-windows-x86_64-setup.exe \
             omawall-macos-arm64.tar.gz \
-            omawall-macos-arm64.dmg > SHA256SUMS
+            omawall-macos-arm64.dmg \
+            LICENSE \
+            THIRD_PARTY_LICENSES.md > SHA256SUMS
           cat SHA256SUMS
       - name: Publish GitHub Release (pre-release until all platforms are runtime-verified)
         env:
@@ -140,4 +145,6 @@ jobs:
             release-assets/omawall-windows-x86_64-setup.exe \
             release-assets/omawall-macos-arm64.tar.gz \
             release-assets/omawall-macos-arm64.dmg \
+            release-assets/LICENSE \
+            release-assets/THIRD_PARTY_LICENSES.md \
             release-assets/SHA256SUMS

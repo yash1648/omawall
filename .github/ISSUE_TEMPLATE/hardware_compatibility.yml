@@ -1,0 +1,51 @@
+name: Hardware Compatibility Report
+description: Report physical desktop testing results on Windows, macOS, or Linux GPUs
+title: "[Hardware]: "
+labels: ["compatibility"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 (x86_64)
+        - Windows 10 (x86_64)
+        - macOS (Apple Silicon arm64)
+        - macOS (Intel x86_64 - source build)
+        - Linux (Wayland)
+        - Linux (X11)
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU & Display Setup
+      placeholder: "e.g. Apple M3, 2x Retina displays / RTX 4070, 1440p 144Hz"
+    validations:
+      required: true
+  - type: input
+    id: decoder
+    attributes:
+      label: Decoder (`vaapi-dmabuf` / `d3d11va` / `videotoolbox` / `nvdec` / `software`)
+      placeholder: "d3d11va"
+    validations:
+      required: true
+  - type: input
+    id: renderer
+    attributes:
+      label: Renderer & Frame-Transfer Mode (`omawall status`)
+      placeholder: "gl33 / gpu-to-cpu-upload"
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Observed Behavior
+      description: Did playback, multi-monitor, scaling, fullscreen pause, sleep/wake, and GUI drag-and-drop work?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: `omawall doctor` and `omawall status` output
+      render: text

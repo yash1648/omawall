@@ -1,0 +1,37 @@
+name: Installation Problem
+description: Report an issue installing, upgrading, or uninstalling Omawall
+title: "[Install]: "
+labels: ["installation"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Linux (install-release.sh)
+        - Linux (Arch PKGBUILD)
+        - Windows 10/11 (omawall-windows-x86_64-setup.exe)
+        - Windows 10/11 (install.ps1 / zip)
+        - macOS Apple Silicon (omawall-macos-arm64.dmg)
+        - macOS (source build)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Omawall Release / Artifact
+      placeholder: "v0.2.0-alpha.0"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Error message or symptom
+      description: Describe what failed during installation, launch, upgrade, or uninstall.
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment details (distro, shell, PATH, or OS build)
+      render: text

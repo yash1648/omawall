@@ -1,9 +1,9 @@
 ; Omawall Windows Installer (Inno Setup)
 ; Self-contained per-user installer — no administrator privileges required.
-; Build from repo root: iscc /DVersion=0.3.0 /DStageDir=dist/win-stage /DOutDir=dist packaging/windows/omawall.iss
+; Build from repo root: iscc /DVersion=0.2.0-alpha.0 /DStageDir=dist/win-stage /DOutDir=dist packaging/windows/omawall.iss
 
 #ifndef Version
-  #define Version "0.3.0"
+  #define Version "0.2.0-alpha.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\..\dist\win-stage"
@@ -33,6 +33,8 @@ UninstallDisplayIcon={app}\omawall.exe
 [Files]
 Source: "{#StageDir}\omawall.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#StageDir}\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{userprograms}\Omawall"; Filename: "{app}\omawall.exe"; Parameters: "gui"; WorkingDir: "{app}"; Comment: "Omawall live wallpaper engine"

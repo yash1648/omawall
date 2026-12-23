@@ -26,6 +26,8 @@ mkdir -p "$MACOS_DIR" "$FW_DIR" "$APP/Contents/Resources"
 
 cp "$BIN_PATH" "$MACOS_DIR/omawall"
 chmod 0755 "$MACOS_DIR/omawall"
+[ -f LICENSE ] && cp LICENSE "$APP/Contents/Resources/LICENSE"
+[ -f THIRD_PARTY_LICENSES.md ] && cp THIRD_PARTY_LICENSES.md "$APP/Contents/Resources/THIRD_PARTY_LICENSES.md"
 
 # Collect and bundle all non-system dylibs recursively.
 QUEUE="$WORK/queue.txt"

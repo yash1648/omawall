@@ -1,0 +1,49 @@
+name: Performance Report
+description: Report CPU, memory, GPU, or frame pacing measurements
+title: "[Perf]: "
+labels: ["performance"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Linux (Wayland)
+        - Windows 11 (x86_64)
+        - Windows 10 (x86_64)
+        - macOS (Apple Silicon arm64)
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU & CPU
+      placeholder: "e.g. AMD Ryzen 7 4800H / Vega Renoir"
+    validations:
+      required: true
+  - type: input
+    id: pipeline
+    attributes:
+      label: Decoder, Renderer & Frame-Transfer Mode
+      placeholder: "vaapi-dmabuf / gles3 / zero-copy-dmabuf"
+    validations:
+      required: true
+  - type: input
+    id: cpu_mem
+    attributes:
+      label: Measured CPU % and Memory (RSS / Working Set / PSS)
+      placeholder: "e.g. 3.2% CPU (1 core), 41.5 MiB PSS / 110.9 MiB RSS"
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Media & Display Workload
+      description: Resolution, FPS, codec, profile, monitor count/refresh rate.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: `omawall status` / `omawall benchmark 10` output
+      render: text
