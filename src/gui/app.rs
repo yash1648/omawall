@@ -58,13 +58,29 @@ pub enum Key {
 /// Platform-independent window and input events delivered by a GUI host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostEvent {
-    Resize { width: i32, height: i32 },
-    PointerMove { x: i32, y: i32 },
+    Resize {
+        width: i32,
+        height: i32,
+    },
+    PointerMove {
+        x: i32,
+        y: i32,
+    },
     PointerLeave,
-    PointerDown { x: i32, y: i32 },
-    Scroll { delta_y: i32 },
-    KeyDown { key: Key },
-    DropFile { path: PathBuf },
+    PointerDown {
+        x: i32,
+        y: i32,
+    },
+    Scroll {
+        delta_y: i32,
+    },
+    KeyDown {
+        key: Key,
+    },
+    #[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
+    DropFile {
+        path: PathBuf,
+    },
     CloseRequested,
 }
 

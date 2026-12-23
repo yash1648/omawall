@@ -84,7 +84,8 @@ omawall autostart enable    # optional: start automatically on login
 | **Linux (Wayland / Omarchy / Hyprland)** | ✅ | ✅ CI + local | ✅ `install-release.sh` + `PKGBUILD` | ✅ Live Omarchy + private Sway | No ICC/SDR gamut management; HDR passthrough unverified on HDR panel |
 | **Linux (X11 fallback)** | ✅ (`dlopen`) | ✅ CI + local | ✅ `install-release.sh` | ⚠️ Untested on live X11 | Fallback only when `WAYLAND_DISPLAY` is unset |
 | **Windows 10/11 (`x86_64`)** | ✅ (`WorkerW` + WGL + `D3D11VA`) | ✅ `windows-latest` CI ([run 51384564656](https://github.com/yash1648/omawall/actions/runs/51384564656)) | ✅ `setup.exe` built in CI; runtime install untested | ⚠️ Not yet tested on physical Windows | `D3D11VA` transfers to system RAM (no `WGL_NV_DX_interop2` zero-copy); unsigned (`SmartScreen` prompt) |
-| **macOS (`arm64` & `x86_64`)** | ✅ (`NSWindow` + `NSOpenGL` + `VideoToolbox`) | ✅ `arm64` CI ([run 51384564656](https://github.com/yash1648/omawall/actions/runs/51384564656)); `macos-15-intel` queued | ✅ Self-contained `arm64` `.dmg` (`otool -L` clean) built in CI | ⚠️ Not yet tested on physical macOS | `VideoToolbox` transfers to system RAM (no `IOSurface` zero-copy); ad-hoc signed, un-notarized |
+| **macOS (`arm64`)** | ✅ (`NSWindow` + `NSOpenGL` + `VideoToolbox`) | ✅ `macos-latest` (`arm64`) CI | ✅ Self-contained `arm64` `.dmg` (`otool -L` clean) built in CI | ⚠️ Not yet tested on physical macOS | `VideoToolbox` transfers to system RAM (no `IOSurface` zero-copy); ad-hoc signed, un-notarized |
+| **macOS (`x86_64` Intel)** | ✅ Source-compatible | ❌ Blocked in CI (Homebrew dropped `x86_64` bottles Sept 2026) | ❌ No prebuilt `.dmg` | ⚠️ Unsupported without manual FFmpeg | Build from source with MacPorts/manual FFmpeg |
 
 **3. Verify + observe:**
 
